@@ -5,7 +5,7 @@ import { Bar, BarChart, Cell, CartesianGrid, Pie, PieChart, ResponsiveContainer,
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FilterCombo } from "@/components/ui/filter-select";
-import { BAR_FILL, RESULT_FILL, stageFill, stageInk } from "@/lib/pipeline-viz";
+import { BAR_FILL, DORMANT_FILL, RESULT_FILL, stageFill, stageInk } from "@/lib/pipeline-viz";
 import type { PipelineDeal } from "./pipeline-board";
 import { fmtRpRingkas } from "@/lib/format";
 
@@ -31,6 +31,8 @@ const STAGE_SHORT: Record<string, string> = {
   Negotiation: "Negosiasi", Closing: "Closing", "Closing-Won": "Won", "Closing-Lost": "Lost",
 };
 const CLOSED = { won: "Closing-Won", lost: "Closing-Lost" };
+// Dormant yang gugur (otomatis Lost) dalam jendela ini disorot sebagai "segera gugur".
+const GUGUR_SEGERA_HARI = 7;
 
 interface Row { key: string; label: string; count: number; value: number; weighted: number }
 
@@ -103,7 +105,7 @@ function Panel({ title, hint, empty, children, wide }: {
 }
 
 // Bar horizontal satu-hue: identitas dari label sumbu, panjang bar = besaran.
-function HBar({ rows, height }: { rows: Row[]; height?: number }) {
+function HBar({ rows, height, fill = BAR_FILL }: { rows: Row[]; height?: number; fill?: string }) {
   return (
     <ResponsiveContainer width="100%" height={height ?? Math.max(140, rows.length * 30)}>
       <BarChart data={rows} layout="vertical" margin={{ left: 4, right: 44, top: 4, bottom: 4 }} barCategoryGap={4}>
@@ -113,7 +115,7 @@ function HBar({ rows, height }: { rows: Row[]; height?: number }) {
         <Tooltip content={<RowTooltip />} cursor={{ fill: "var(--muted)", opacity: 0.4 }} />
         {/* maxBarSize: tanpa ini satu-dua kategori bikin bar melebar setinggi
             seluruh plot — terbaca seperti blok warna, bukan bar. */}
-        <Bar dataKey="weighted" fill={BAR_FILL} radius={[0, 4, 4, 0]} maxBarSize={22} />
+        <Bar dataKey="weighted" fill={fill} radius={[0, 4, 4, 0]} maxBarSize={22} />
       </BarChart>
     </ResponsiveContainer>
   );
@@ -352,6 +354,14 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
     const lost = byStage.get(CLOSED.lost)?.count ?? 0;
     const openDeals = deals.filter((d) => d.stage !== CLOSED.won && d.stage !== CLOSED.lost);
     const decided = won + lost;
+    // Dormant (F174) = deal masih jalan yang 45 hari tak bergerak. Ia TETAP bagian
+    // dari "masih jalan" di grafik lain (estimasi closing, brand, AM) karena memang
+    // belum diputus; di sini dipisah supaya kelihatan berapa yang terancam gugur.
+    const dormantDeals = openDeals.filter((d) => d.dormant);
+    const dormByStage = new Map<string, number>();
+    for (const d of dormantDeals) dormByStage.set(d.stage, (dormByStage.get(d.stage) ?? 0) + 1);
+    const batasSegera = Date.now() + GUGUR_SEGERA_HARI * 86_400_000;
+    const gugurSegera = dormantDeals.filter((d) => d.gugur_at && new Date(d.gugur_at).getTime() <= batasSegera).length;
 
     // Estimasi closing: hanya deal yang masih jalan (Won/Lost sudah diputus,
     // memasukkannya bikin "beban bulan depan" kelihatan lebih besar dari nyata).
@@ -375,9 +385,19 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
       result: [
         { key: "won", label: "Won", count: won, value: 0, weighted: 0 },
         { key: "lost", label: "Lost", count: lost, value: 0, weighted: 0 },
-        { key: "open", label: "Masih jalan", count: openDeals.length, value: 0, weighted: 0 },
+        { key: "open", label: "Masih jalan (aktif)", count: openDeals.length - dormantDeals.length, value: 0, weighted: 0 },
+        { key: "dormant", label: "Dormant", count: dormantDeals.length, value: 0, weighted: 0 },
       ].filter((r) => r.count > 0),
-      won, lost, openCount: openDeals.length,
+      won, lost, openCount: openDeals.length - dormantDeals.length,
+      dormByStage,
+      dormant: {
+        count: dormantDeals.length,
+        value: dormantDeals.reduce((a, d) => a + (d.estimate_amount ?? 0), 0),
+        weighted: dormantDeals.reduce((a, d) => a + d.weighted, 0),
+        segera: gugurSegera,
+        share: openDeals.length > 0 ? dormantDeals.length / openDeals.length : 0,
+        ams: topN(groupBy(dormantDeals, (d) => d.am_name), 8),
+      },
       winRate: decided > 0 ? won / decided : null,
       openWeighted: openDeals.reduce((a, d) => a + d.weighted, 0),
       eta, noEta,
@@ -413,11 +433,12 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
           <Panel
             title="Sebaran deal per tahap"
             wide
-            hint="Panjang bar = jumlah deal; angka di kanan = nilai × peluang. Potret posisi saat ini, bukan laju konversi antar tahap."
+            hint="Panjang bar = jumlah deal; angka di kanan = nilai × peluang. Ujung ungu bergaris (💤) = deal Dormant di tahap itu. Potret posisi saat ini, bukan laju konversi antar tahap."
           >
             <div className="space-y-1.5">
               {ins.funnel.map((r) => {
                 const share = r.count / maxFunnel;
+                const dorm = ins.dormByStage.get(r.key) ?? 0;
                 // Label duduk di dalam bar hanya kalau barnya cukup lebar; bar
                 // pendek labelnya ditaruh setelah ujung bar dengan tinta normal,
                 // supaya tak pernah jadi teks putih di atas track kosong.
@@ -428,12 +449,21 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
                     <div className="bg-muted/50 relative h-6 flex-1 overflow-hidden rounded">
                       <div className="h-full rounded transition-all"
                         style={{ width: `${Math.max(r.count > 0 ? 2 : 0, share * 100)}%`, background: stageFill(r.key) }} />
+                      {/* Porsi Dormant = ujung kanan bar tahap itu, ungu bergaris. */}
+                      {dorm > 0 && (
+                        <div className="absolute inset-y-0" title={`${dorm} deal Dormant di tahap ini`}
+                          style={{
+                            left: `${((r.count - dorm) / maxFunnel) * 100}%`,
+                            width: `${(dorm / maxFunnel) * 100}%`,
+                            background: `repeating-linear-gradient(135deg, ${DORMANT_FILL} 0 4px, color-mix(in srgb, ${DORMANT_FILL} 70%, white) 4px 7px)`,
+                          }} />
+                      )}
                       {r.count > 0 && (
                         <div className="absolute inset-y-0 flex items-center text-[11px] font-medium tabular-nums"
                           style={inside
                             ? { left: 8, color: stageInk(r.key) }
                             : { left: `calc(${share * 100}% + 8px)` }}>
-                          {r.count} deal
+                          {r.count} deal{dorm > 0 && <span className="ml-1">· 💤 {dorm}</span>}
                         </div>
                       )}
                     </div>
@@ -453,7 +483,7 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
             empty={ins.result.length === 0}
             hint={ins.winRate == null
               ? "Win rate belum bisa dihitung: belum ada deal yang diputus (Won/Lost) pada filter ini."
-              : `Win rate = ${ins.won} Won ÷ ${ins.won + ins.lost} deal yang sudah diputus. Deal yang masih jalan tidak ikut menghitung.`}
+              : `Win rate = ${ins.won} Won ÷ ${ins.won + ins.lost} deal yang sudah diputus. Deal yang masih jalan (aktif maupun Dormant) tidak ikut menghitung.`}
           >
             <div className="flex items-center gap-4">
               <ResponsiveContainer width="55%" height={168}>
@@ -485,7 +515,8 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
                   {[
                     { k: "won", label: "Won", n: ins.won },
                     { k: "lost", label: "Lost", n: ins.lost },
-                    { k: "open", label: "Masih jalan", n: ins.openCount },
+                    { k: "open", label: "Masih jalan (aktif)", n: ins.openCount },
+                    { k: "dormant", label: "💤 Dormant", n: ins.dormant.count },
                   ].map((r) => (
                     <li key={r.k} className="flex items-center gap-2">
                       <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: RESULT_FILL[r.k as keyof typeof RESULT_FILL] }} />
@@ -514,6 +545,40 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
                 <Bar dataKey="weighted" fill={BAR_FILL} radius={[4, 4, 0, 0]} maxBarSize={44} />
               </BarChart>
             </ResponsiveContainer>
+          </Panel>
+
+          {/* Dormant — deal masih jalan yang 45 hari tanpa pergerakan (F174). */}
+          <Panel
+            title="💤 Deal Dormant"
+            wide
+            empty={ins.dormant.count === 0}
+            hint={`Dormant = 45 hari tanpa pergerakan; diam 15 hari lagi → otomatis Lost. Catatan follow-up di Riwayat deal melepas status ini. Deal Dormant tetap dihitung sebagai "masih jalan" di grafik lain.`}
+          >
+            <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+              <div className="space-y-3">
+                <div>
+                  <div className="text-muted-foreground text-xs">Jumlah deal Dormant</div>
+                  <div className="text-2xl font-bold tabular-nums" style={{ color: DORMANT_FILL }}>{ins.dormant.count}</div>
+                  <div className="text-muted-foreground text-xs">
+                    {Math.round(ins.dormant.share * 1000) / 10}% dari deal yang masih jalan
+                  </div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground text-xs">Perkiraan nilai · nilai × peluang</div>
+                  <div className="text-sm font-medium tabular-nums">{rpC(ins.dormant.value)} · {rpC(ins.dormant.weighted)}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground text-xs">Gugur ke Lost ≤ {GUGUR_SEGERA_HARI} hari</div>
+                  <div className={`text-sm font-semibold tabular-nums ${ins.dormant.segera > 0 ? "text-red-600 dark:text-red-400" : ""}`}>
+                    {ins.dormant.segera} deal
+                  </div>
+                </div>
+              </div>
+              <div>
+                <div className="text-muted-foreground mb-1 text-xs">Per AM (nilai × peluang)</div>
+                <HBar rows={ins.dormant.ams} fill={DORMANT_FILL} />
+              </div>
+            </div>
           </Panel>
 
           <Panel
