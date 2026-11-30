@@ -337,6 +337,9 @@ function AlatStageTable({ deals, stages }: { deals: PipelineDeal[]; stages: stri
 
 export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; stages: string[] }) {
   const [open, setOpen] = useState(true);
+  // "Sekarang" dibekukan saat komponen dipasang — render harus murni; cukup untuk
+  // jendela hitungan hari.
+  const [now] = useState(() => Date.now());
 
   const ins = useMemo(() => {
     const byStage = new Map<string, Row>();
@@ -360,7 +363,7 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
     const dormantDeals = openDeals.filter((d) => d.dormant);
     const dormByStage = new Map<string, number>();
     for (const d of dormantDeals) dormByStage.set(d.stage, (dormByStage.get(d.stage) ?? 0) + 1);
-    const batasSegera = Date.now() + GUGUR_SEGERA_HARI * 86_400_000;
+    const batasSegera = now + GUGUR_SEGERA_HARI * 86_400_000;
     const gugurSegera = dormantDeals.filter((d) => d.gugur_at && new Date(d.gugur_at).getTime() <= batasSegera).length;
 
     // Estimasi closing: hanya deal yang masih jalan (Won/Lost sudah diputus,
@@ -402,7 +405,7 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
       openWeighted: openDeals.reduce((a, d) => a + d.weighted, 0),
       eta, noEta,
     };
-  }, [deals, stages]);
+  }, [deals, stages, now]);
 
   const maxFunnel = Math.max(1, ...ins.funnel.map((r) => r.count));
 
