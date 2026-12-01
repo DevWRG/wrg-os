@@ -363,6 +363,10 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
     const dormantDeals = openDeals.filter((d) => d.dormant);
     const dormByStage = new Map<string, number>();
     for (const d of dormantDeals) dormByStage.set(d.stage, (dormByStage.get(d.stage) ?? 0) + 1);
+    // Yang sudah gugur (Dormant → Lost otomatis) ditandai di bar Lost dengan strip
+    // yang sama, supaya Lost karena diam terpisah dari Lost yang dipilih AM.
+    const gugurDeals = deals.filter((d) => d.gugur_dormant);
+    if (gugurDeals.length > 0) dormByStage.set(CLOSED.lost, gugurDeals.length);
     const batasSegera = now + GUGUR_SEGERA_HARI * 86_400_000;
     const gugurSegera = dormantDeals.filter((d) => d.gugur_at && new Date(d.gugur_at).getTime() <= batasSegera).length;
 
@@ -398,6 +402,8 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
         value: dormantDeals.reduce((a, d) => a + (d.estimate_amount ?? 0), 0),
         weighted: dormantDeals.reduce((a, d) => a + d.weighted, 0),
         segera: gugurSegera,
+        gugur: gugurDeals.length,
+        gugurValue: gugurDeals.reduce((a, d) => a + (d.estimate_amount ?? 0), 0),
         share: openDeals.length > 0 ? dormantDeals.length / openDeals.length : 0,
         ams: topN(groupBy(dormantDeals, (d) => d.am_name), 8),
       },
@@ -436,7 +442,7 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
           <Panel
             title="Sebaran deal per tahap"
             wide
-            hint="Panjang bar = jumlah deal; angka di kanan = nilai × peluang. Strip ungu di dasar bar (💤) = porsi deal Dormant di tahap itu. Potret posisi saat ini, bukan laju konversi antar tahap."
+            hint="Panjang bar = jumlah deal; angka di kanan = nilai × peluang. Strip ungu di dasar bar (💤) = porsi deal Dormant di tahap itu; di bar Lost = yang gugur otomatis karena Dormant. Potret posisi saat ini, bukan laju konversi antar tahap."
           >
             <div className="space-y-1.5">
               {ins.funnel.map((r) => {
@@ -456,7 +462,8 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
                           menutup seluruh tinggi bar: kalau Dormant dominan, warna
                           tahap dan label "n deal" di atasnya jadi tak terbaca. */}
                       {dorm > 0 && (
-                        <div className="absolute bottom-0 h-1.5" title={`${dorm} deal Dormant di tahap ini`}
+                        <div className="absolute bottom-0 h-1.5"
+                          title={r.key === CLOSED.lost ? `${dorm} deal Lost karena gugur otomatis Dormant` : `${dorm} deal Dormant di tahap ini`}
                           style={{
                             left: `${((r.count - dorm) / maxFunnel) * 100}%`,
                             width: `${(dorm / maxFunnel) * 100}%`,
@@ -468,7 +475,7 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
                           style={inside
                             ? { left: 8, color: stageInk(r.key) }
                             : { left: `calc(${share * 100}% + 8px)` }}>
-                          {r.count} deal{dorm > 0 && <span className="ml-1">· 💤 {dorm}</span>}
+                          {r.count} deal{dorm > 0 && <span className="ml-1">· 💤 {dorm}{r.key === CLOSED.lost ? " gugur" : ""}</span>}
                         </div>
                       )}
                     </div>
@@ -556,7 +563,7 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
           <Panel
             title="💤 Deal Dormant"
             wide
-            empty={ins.dormant.count === 0}
+            empty={ins.dormant.count === 0 && ins.dormant.gugur === 0}
             hint={`Dormant = 45 hari tanpa pergerakan; diam 15 hari lagi → otomatis Lost. Catatan follow-up di Riwayat deal melepas status ini. Deal Dormant tetap dihitung sebagai "masih jalan" di grafik lain.`}
           >
             <div className="grid gap-4 md:grid-cols-[220px_1fr]">
@@ -577,6 +584,13 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
                   <div className={`text-sm font-semibold tabular-nums ${ins.dormant.segera > 0 ? "text-red-600 dark:text-red-400" : ""}`}>
                     {ins.dormant.segera} deal
                   </div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground text-xs">Sudah gugur ke Lost · perkiraan nilai</div>
+                  <div className="text-sm font-medium tabular-nums">
+                    {ins.dormant.gugur} deal · {rpC(ins.dormant.gugurValue)}
+                  </div>
+                  <div className="text-muted-foreground text-[11px]">Lihat daftarnya: filter Status → “Gugur (Dormant)”</div>
                 </div>
               </div>
               <div>

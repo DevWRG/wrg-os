@@ -59,6 +59,8 @@ export interface PipelineDeal {
   dormant: boolean;
   dormant_at: string | null;
   gugur_at: string | null;
+  // Lost karena gugur otomatis Dormant (loss_reason 'tidak-bergerak').
+  gugur_dormant: boolean;
   days_idle: number | null;
   notes: string | null;
   updated_at: string;
@@ -204,6 +206,7 @@ const DORMANT_HARI = 45;
 const GUGUR_HARI = 15;
 const STATUS_DORMANT = "Dormant";
 const STATUS_MANGKRAK = "Mangkrak >2mg";
+const STATUS_GUGUR = "Gugur (Dormant)";
 const F_KOSONG = { pcat: "", cabang: "", hod: "", am: "", brand: "", coop: "", year: "", status: "", q: "" };
 const DORMANT_BADGE_TL = "bg-violet-100 text-violet-800 dark:bg-violet-500/20 dark:text-violet-200";
 const DORMANT_BADGE = "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-violet-100 text-violet-800 dark:bg-violet-500/20 dark:text-violet-200";
@@ -393,7 +396,7 @@ export function PipelineBoard({ data, isAdmin = false, bolehDemo = false }: { da
     (!f.brand || d.brand === f.brand) &&
     (!f.coop || d.coop_model === f.coop) &&
     (!f.year || String(d.purchase_year) === f.year) &&
-    (!f.status || (f.status === STATUS_DORMANT ? d.dormant : d.stale)) &&
+    (!f.status || (f.status === STATUS_DORMANT ? d.dormant : f.status === STATUS_GUGUR ? d.gugur_dormant : d.stale)) &&
     (!f.q || `${d.facility_name ?? ""} ${d.customer_name} ${d.product ?? ""}`.toLowerCase().includes(f.q.toLowerCase()))
   ), [allDeals, f]);
 
@@ -468,7 +471,7 @@ export function PipelineBoard({ data, isAdmin = false, bolehDemo = false }: { da
         <Sel label="Brand" val={f.brand} set={(v) => setF({ ...f, brand: v })} options={opts.brand} />
         <Sel label="Coop" val={f.coop} set={(v) => setF({ ...f, coop: v })} options={opts.coop} />
         <Sel label="Tahun" val={f.year} set={(v) => setF({ ...f, year: v })} options={opts.year} />
-        <Sel label="Status" val={f.status} set={(v) => setF({ ...f, status: v })} options={[STATUS_DORMANT, STATUS_MANGKRAK]} />
+        <Sel label="Status" val={f.status} set={(v) => setF({ ...f, status: v })} options={[STATUS_DORMANT, STATUS_GUGUR, STATUS_MANGKRAK]} />
         {(f.pcat || f.cabang || f.hod || f.am || f.brand || f.coop || f.year || f.status || f.q) && (
           <button onClick={() => setF(F_KOSONG)}
             className="text-sm text-muted-foreground hover:text-foreground underline">reset</button>
