@@ -228,6 +228,9 @@ export interface PipelineDeal {
   dormant: boolean;
   dormant_at: string | null;
   gugur_at: string | null;             // dormant_at + GUGUR_HARI → otomatis Lost
+  // Lost karena gugur otomatis job Dormant (loss_reason 'tidak-bergerak'), bukan
+  // kekalahan yang dipilih AM — dipisah di filter & infografis board.
+  gugur_dormant: boolean;
   days_idle: number | null;            // hari sejak pergerakan terakhir (deal jalan)
   notes: string | null;
   updated_at: string;
@@ -267,7 +270,7 @@ export async function getPipeline(
     qty_num, qty_unit, unit_price,
     pic_hod, cabang, coop_model, sumber_lead, city, province, purchase_month, purchase_year, notes, updated_at,
     GREATEST(0, EXTRACT(DAY FROM (now() - stage_entered_at))::int) AS days_in_stage,
-    dormant_at, COALESCE(on_hold, false) AS on_hold, ${lastActivitySql(sql)} AS last_activity_at,
+    dormant_at, COALESCE(on_hold, false) AS on_hold, loss_reason::text AS loss_reason, ${lastActivitySql(sql)} AS last_activity_at,
     opsi_grup, opsi_no, opsi_utama,
     CASE WHEN upper(coop_model) = 'KSO' AND account_id IS NOT NULL THEN
       (SELECT json_build_object('nomor', m.nomor, 'lantai', m.lantai, 'berlaku_sampai', m.berlaku_sampai)
@@ -347,6 +350,7 @@ export async function getPipeline(
       dormant,
       dormant_at: dormant && dormAt ? dormAt.toISOString() : null,
       gugur_at: dormant && dormAt ? new Date(dormAt.getTime() + GUGUR_HARI * 86_400_000).toISOString() : null,
+      gugur_dormant: stage === "Closing-Lost" && r.loss_reason === LOSS_TIDAK_BERGERAK,
       days_idle: !TERMINAL.has(stage) && lastAct ? Math.max(0, Math.floor((now - lastAct.getTime()) / 86_400_000)) : null,
       notes: r.notes ? String(r.notes) : null,
       updated_at: String(r.updated_at),
