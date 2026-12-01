@@ -436,7 +436,7 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
           <Panel
             title="Sebaran deal per tahap"
             wide
-            hint="Panjang bar = jumlah deal; angka di kanan = nilai × peluang. Ujung ungu bergaris (💤) = deal Dormant di tahap itu. Potret posisi saat ini, bukan laju konversi antar tahap."
+            hint="Panjang bar = jumlah deal; angka di kanan = nilai × peluang. Strip ungu di dasar bar (💤) = porsi deal Dormant di tahap itu. Potret posisi saat ini, bukan laju konversi antar tahap."
           >
             <div className="space-y-1.5">
               {ins.funnel.map((r) => {
@@ -452,13 +452,15 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
                     <div className="bg-muted/50 relative h-6 flex-1 overflow-hidden rounded">
                       <div className="h-full rounded transition-all"
                         style={{ width: `${Math.max(r.count > 0 ? 2 : 0, share * 100)}%`, background: stageFill(r.key) }} />
-                      {/* Porsi Dormant = ujung kanan bar tahap itu, ungu bergaris. */}
+                      {/* Porsi Dormant = strip tipis di dasar ujung kanan bar. Bukan
+                          menutup seluruh tinggi bar: kalau Dormant dominan, warna
+                          tahap dan label "n deal" di atasnya jadi tak terbaca. */}
                       {dorm > 0 && (
-                        <div className="absolute inset-y-0" title={`${dorm} deal Dormant di tahap ini`}
+                        <div className="absolute bottom-0 h-1.5" title={`${dorm} deal Dormant di tahap ini`}
                           style={{
                             left: `${((r.count - dorm) / maxFunnel) * 100}%`,
                             width: `${(dorm / maxFunnel) * 100}%`,
-                            background: `repeating-linear-gradient(135deg, ${DORMANT_FILL} 0 4px, color-mix(in srgb, ${DORMANT_FILL} 70%, white) 4px 7px)`,
+                            background: DORMANT_FILL,
                           }} />
                       )}
                       {r.count > 0 && (
@@ -571,7 +573,7 @@ export function PipelineInsights({ deals, stages }: { deals: PipelineDeal[]; sta
                   <div className="text-sm font-medium tabular-nums">{rpC(ins.dormant.value)} · {rpC(ins.dormant.weighted)}</div>
                 </div>
                 <div>
-                  <div className="text-muted-foreground text-xs">Gugur ke Lost ≤ {GUGUR_SEGERA_HARI} hari</div>
+                  <div className="text-muted-foreground text-xs">Gugur ke Lost ≤ {GUGUR_SEGERA_HARI} hari (termasuk yang sudah jatuh tempo)</div>
                   <div className={`text-sm font-semibold tabular-nums ${ins.dormant.segera > 0 ? "text-red-600 dark:text-red-400" : ""}`}>
                     {ins.dormant.segera} deal
                   </div>
