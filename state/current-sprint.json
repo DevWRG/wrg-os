@@ -1,31 +1,31 @@
 {
   "schemaVersion": "1.0.0",
-  "lastUpdate": "2026-11-23T01:00:00Z",
+  "lastUpdate": "2026-12-01T13:00:00Z",
   "sprint": {
-    "current": "Sprint 28 · Wave 24",
-    "weekNumber": "W48",
-    "weekDates": "2026-11-23 to 2026-11-29",
-    "phase": "Pasca promosi: antrean BUILT-DEV kosong (218 fitur · 163 BUILT · 0 BUILT-DEV) — aktivasi saklar + lanjutan evaluasi menu"
+    "current": "Sprint 29 · Wave 25",
+    "weekNumber": "W49",
+    "weekDates": "2026-11-30 to 2026-12-06",
+    "phase": "Pipeline Dormant terlihat + aktivasi saklar + lanjutan evaluasi menu (218 fitur · 163 BUILT · 0 BUILT-DEV · v1.362.2)"
   },
   "topLeverage": [
     {
       "priority": 1,
-      "leverage": "Komite KSO Fase D — tinjauan portofolio penuh",
-      "deadline": "2026-11-26",
-      "pic": "Husni · Komite KSO",
+      "leverage": "Kenalkan infografis 💤 Deal Dormant & filter Gugur (Dormant) di /pipeline ke HoD/AM",
+      "deadline": "2026-12-04",
+      "pic": "Husni · Sales HoD",
       "blockedBy": null
     },
     {
       "priority": 2,
       "leverage": "Nyalakan saklar F175 Plan & Report Teknisi + uji WA foto wajib #REPORT",
-      "deadline": "2026-11-29",
+      "deadline": "2026-12-06",
       "pic": "Husni · Aftersales",
       "blockedBy": null
     },
     {
       "priority": 3,
-      "leverage": "Umumkan penggabungan menu (16 grup, 106 menu) ke tim + lanjutan tabel mode server",
-      "deadline": "2026-11-29",
+      "leverage": "Umumkan penggabungan menu (16 grup) ke tim + lanjutan evaluasi menu 19 Nov",
+      "deadline": "2026-12-06",
       "pic": "Husni",
       "blockedBy": "Menunggu keputusan user untuk pengumuman"
     }
