@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  bacaIsianFormat, bacaKlausul, bacaPilihanFaskes, bacaYaTidak, cariAlat, isianLengkapiDariFormat, jenisFaskes, namaTampilFaskes, peringkatFaskes, putuskanFaskes,
+  bacaIsianFormat, bacaKlausul, bacaPilihanFaskes, bacaYaTidak, cariAlat, isianLengkapiDariFormat, jenisFaskes, kotaBeda, kotaKatalog, namaTampilFaskes, peringkatFaskes, putuskanFaskes,
   semuaKataFaskes, skorFaskes, SKOR_FASKES_MIRIP, type AlatKatalog, type FaskesKatalog, type HasilOcrCprr,
 } from "./kso-format.js";
 import {
@@ -464,4 +464,59 @@ test("jenis beda (RSUD vs PKM) = faskes lain: tak ditawarkan, langsung faskes ba
   assert.ok(skorFaskes("RSUD CONTOH", "CONTOH KAB. UJI") >= SKOR_FASKES_MIRIP);
   // RS vs klinik juga beda
   assert.equal(skorFaskes("RS HARAPAN BUNDA", "HARAPAN BUNDA, KLINIK"), 0);
+});
+
+// ---------------------------------------------------------------- #2526 (prod 1 Des): kata organisasi & kota
+
+// Kasus nyata dipetakan ke data fiktif. ORMAS = kata organisasi panjang (12 huruf) yang dipakai banyak faskes.
+const ORMAS: FaskesKatalog[] = [
+  { id: "o1", nama: "MUHAMMADIYAH KOTALAIN, RS KAB. KOTALAIN", cabang: "CABANG LAIN" },
+  { id: "o2", nama: "KOTAAMSARI, RSUD KAB. KOTAAMSARI", cabang: "CABANG AM" },
+];
+
+test("#2526: satu kata organisasi yang sama bukan tanda faskes yang sama → faskes baru, bukan calon kota lain", () => {
+  const teks = "RS PKU MUHAMMADIYAH KOTAAMSARI";
+  assert.ok(skorFaskes(teks, ORMAS[0].nama) < SKOR_FASKES_MIRIP, "dulu 0,70 lewat dice kata gabungan");
+  assert.ok(skorFaskes(teks, ORMAS[1].nama) < SKOR_FASKES_MIRIP, "berbagi kota saja (1 dari 3 kata) bukan calon");
+  assert.deepEqual(putuskanFaskes(teks, ORMAS, { cabangAm: "CABANG AM" }), { kind: "baru" });
+  // ditunjuk ambigu oleh cariAkun pun tak ditawarkan bila kotanya beda
+  assert.deepEqual(putuskanFaskes(teks, ORMAS, { ambigu: [ORMAS[0].nama] }), { kind: "baru" });
+});
+
+test("#2526: faskes yang benar tetap ditemukan (dengan/ tanpa PKU, salah ketik)", () => {
+  const kat: FaskesKatalog[] = [...ORMAS, { id: "o3", nama: "PKU MUHAMMADIYAH KOTAAMSARI, RS KAB. KOTAAMSARI", cabang: "CABANG AM" }];
+  for (const teks of ["RS PKU MUHAMMADIYAH KOTAAMSARI", "RS MUHAMMADIYAH KOTAAMSARI", "RS PKU MUHAMADIYAH KOTAAMSARI"]) {
+    const h = putuskanFaskes(teks, kat);
+    assert.ok(h.kind === "saran" || h.kind === "one", teks);
+    assert.equal(h.kind === "saran" ? h.saran[0].id : h.kind === "one" ? h.id : null, "o3", teks);
+  }
+});
+
+test("#2526: jaringan organisasi sama di kota lain tidak ditawarkan", () => {
+  const kat: FaskesKatalog[] = [{ id: "g1", nama: "PKU MUHAMMADIYAH KOTALAIN, RS KAB. KOTALAIN", cabang: "X" }];
+  assert.equal(skorFaskes("RS PKU MUHAMMADIYAH KOTAAMSARI", kat[0].nama), 0, "kata pembeda (kota) tak ada yang sama");
+  assert.deepEqual(putuskanFaskes("RS PKU MUHAMMADIYAH KOTAAMSARI", kat), { kind: "baru" });
+  // tanpa kata pembeda dari AM (hanya kata organisasi) → tetap boleh ditanyakan
+  assert.equal(putuskanFaskes("RS PKU MUHAMMADIYAH", kat).kind, "saran");
+});
+
+test("#2526 kotaBeda: kota ditulis AM beda kota calon = faskes lain; nama inti sama beda kota tak ditawarkan", () => {
+  const kat: FaskesKatalog[] = [
+    { id: "s1", nama: "SEHAT SENTOSA, RS KAB. KOTALAIN", cabang: "X" },
+    { id: "s2", nama: "CONTOH, RSUD KAB. KOTAAMSARI", cabang: "Y" },
+  ];
+  const kota = kotaKatalog(kat);
+  assert.deepEqual([...kota].sort(), ["KOTAAMSARI", "KOTALAIN"]);
+  assert.equal(kotaBeda("RS SEHAT SENTOSA KOTAAMSARI", kat[0], kota), true);
+  assert.equal(kotaBeda("RS SEHAT SENTOSA KOTALAIN", kat[0], kota), false);
+  assert.equal(kotaBeda("RS SEHAT SENTOSA", kat[0], kota), false, "AM tak menulis kota → tak memutus");
+  assert.equal(kotaBeda("RS SEHAT SENTOSA KOTAAMSARI", { nama: "SEHAT SENTOSA, RS" }, kota), false, "kota calon tak diketahui");
+  assert.equal(kotaBeda("RS SEHAT SENTOSA KOTAAMSARI", { nama: "SEHAT SENTOSA, RS", kota: "Kab. Kotalain" }, kota), true, "kolom kota dipakai");
+  assert.deepEqual(putuskanFaskes("RS SEHAT SENTOSA KOTAAMSARI", kat), { kind: "baru" });
+  const ok = putuskanFaskes("RS SEHAT SENTOSA", kat);
+  assert.ok(ok.kind === "saran" && ok.saran[0].id === "s1");
+});
+
+test("#2526: beda spasi tetap dianggap nama sama", () => {
+  assert.ok(skorFaskes("RS MITRAKELUARGA CONTOH", "MITRA KELUARGA CONTOH, RS") >= SKOR_FASKES_MIRIP);
 });
