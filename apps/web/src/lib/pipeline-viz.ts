@@ -31,5 +31,8 @@ export const stageInk = (s: string) => (LIGHT_STEPS.has(s) ? "#0f172a" : "#fffff
 // sudah dibawa label sumbu, jadi warna tak perlu ikut membedakan baris —
 // mencampur 8 hue di sana justru bikin rank terlihat seperti kategori.
 export const BAR_FILL = "#2563a8";
-// Warna status hasil deal — dipakai di komposisi Won/Lost/masih jalan.
-export const RESULT_FILL = { won: "#059669", lost: "#dc2626", open: "#94a3b8" };
+// Dormant (F174) — ungu, sama dengan badge 💤 di board; sengaja di luar ramp biru
+// tahap dan di luar hijau/merah hasil, karena ia penanda DI ATAS tahap, bukan tahap.
+export const DORMANT_FILL = "#7c3aed";
+// Warna status hasil deal — dipakai di komposisi Won/Lost/aktif/Dormant.
+export const RESULT_FILL = { won: "#059669", lost: "#dc2626", open: "#94a3b8", dormant: DORMANT_FILL };
