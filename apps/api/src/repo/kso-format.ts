@@ -894,9 +894,64 @@ export function skorFaskes(teks: string, nama: string): number {
   const c = [...new Set(tokenFaskes(nama))];
   if (!q.length || !c.length) return 0;
   const sama = (a: string, b: string) => tokenSama(a.toLowerCase(), b.toLowerCase()) || (a.length >= 4 && b.length >= 4 && jarakEdit(a, b) === 1);
+  // #2526 (kasus prod 1 Des: "RS PKU <ORMAS> <KOTA-A>" ditawari "<ORMAS> <KOTA-B>"): kata organisasi/jaringan
+  // (ORG_FASKES) dimiliki banyak faskes di banyak kota — berbagi kata itu SAJA bukan tanda faskes yang sama. Bila kedua
+  // sisi punya kata pembeda, minimal satu harus sama (atau gabungannya hampir identik: beda spasi "MITRAKELUARGA").
+  const qp = q.filter((t) => !ORG_FASKES.has(t));
+  const cp = c.filter((t) => !ORG_FASKES.has(t));
+  if (qp.length && cp.length && !qp.some((t) => cp.some((x) => sama(t, x))) && dice(qp.join(""), cp.join("")) < DICE_NYARIS_SAMA) return 0;
   const cakup = q.filter((t) => c.some((x) => sama(t, x))).length / q.length;
   const d = dice(q.join(""), c.join(""));
-  return Math.round(Math.max(d, cakup * 0.9) * 100) / 100;
+  // Kemiripan huruf (dice atas kata gabungan) hanya menolong bila kata AM memang sebagian besar ada (≥ separuh) atau
+  // gabungannya nyaris identik (salah spasi). Dulu satu kata panjang yang sama (12 huruf) memberi dice 0,7 walau cuma
+  // 1 dari 3 kata AM yang cocok → lolos SKOR_FASKES_MIRIP dan ditawarkan.
+  const s = cakup >= 0.5 || d >= DICE_NYARIS_SAMA ? Math.max(d, cakup * 0.9) : cakup * 0.9;
+  return Math.round(s * 100) / 100;
+}
+
+/** Kemiripan huruf kata gabungan yang dianggap "nama yang sama, beda spasi/ketik" (mis. "MITRAKELUARGA" ~ "MITRA KELUARGA"). */
+const DICE_NYARIS_SAMA = 0.8;
+
+/**
+ * Kata organisasi/jaringan/yayasan yang dipakai banyak faskes di banyak kota (#2526). TIDAK dibuang dari token (tetap
+ * ikut cakupan & dice), tapi tak cukup sendirian sebagai bukti dua nama = faskes yang sama.
+ */
+const ORG_FASKES = new Set(["MUHAMMADIYAH", "AISYIYAH", "PKU", "ISLAM", "NU", "NAHDLATUL", "ULAMA", "BHAYANGKARA", "TNI",
+  "AD", "AU", "AL", "POLRI", "POLDA", "POLRES", "KRISTEN", "KATOLIK", "BAPTIS", "ADVENT", "YAKKUM", "HAJI", "PELNI",
+  "PERTAMINA", "PTPN", "BUMN"]);
+
+/** Nama kota inti dari nama faskes ("…, RS KAB. LUMAJANG" → "LUMAJANG") atau kolom kota; null bila tak tertulis. */
+function kotaFaskes(x: Pick<FaskesKatalog, "nama" | "kota">): string | null {
+  const dari = (s: string | null | undefined) => {
+    const m = /(?:^|\s)(?:KOTA|KABUPATEN|KAB)\s+([A-Z][A-Z0-9 ]*)$/.exec(normFaskes(s));
+    return m ? m[1].trim() : null;
+  };
+  return dari(x.kota ? `KOTA ${normFaskes(x.kota).replace(/^(?:KOTA|KABUPATEN|KAB)\s+/, "")}` : null) ?? dari(x.nama);
+}
+
+/**
+ * #2526: kota yang ditulis AM (dikenali dari kosakata kota katalog) beda dengan kota calon = faskes lain, sejajar
+ * angkaPembeda/jenisBeda. AM tak menulis kota, atau kota calon tak diketahui → tidak memutus apa pun.
+ */
+export function kotaBeda(teks: string, calon: Pick<FaskesKatalog, "nama" | "kota">, kotaDikenal: Iterable<string>): boolean {
+  const kc = kotaFaskes(calon);
+  if (!kc) return false;
+  const t = ` ${normFaskes(teks)} `;
+  const ada = (k: string) => t.includes(` ${k} `);
+  const kotaAm = [...kotaDikenal].filter((k) => k.length >= 4 && ada(k));
+  if (!kotaAm.length) return false;
+  const kena = (a: string, b: string) => a === b || ` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `);
+  return !kotaAm.some((k) => kena(k, kc));
+}
+
+/** Kosakata kota dari katalog (kolom kota + "KAB./KOTA X" di nama). */
+export function kotaKatalog(katalog: Pick<FaskesKatalog, "nama" | "kota">[]): Set<string> {
+  const s = new Set<string>();
+  for (const x of katalog) {
+    const k = kotaFaskes(x);
+    if (k && k.length >= 4) s.add(k);
+  }
+  return s;
 }
 
 /** Semua kata inti yang DITULIS AM (termasuk kota, mis. "KOTA CONTOH") ada di nama faskes itu (salah ketik 1 huruf boleh). */
@@ -926,9 +981,12 @@ export function peringkatFaskes(teks: string, katalog: FaskesKatalog[], o: OpsiF
   const ambigu = new Set((o.ambigu ?? []).map(normFaskes));
   const cab = normFaskes(o.cabangAm);
   const jenisAm = jenisFaskes(teks);
+  const kota = kotaKatalog(katalog);
   return katalog
     .map((x) => ({ x, skor: skorFaskes(teks, x.nama), semua: semuaKataFaskes(teks, x.nama), cabang: !!cab && normFaskes(x.cabang) === cab,
                    jenis: !!jenisAm && jenisFaskes(x.nama) === jenisAm }))
+    // #2526: kota yang ditulis AM beda dengan kota calon = faskes lain (juga untuk nama yang disebut ambigu cariAkun)
+    .filter((y) => !kotaBeda(teks, y.x, kota))
     .filter((y) => y.skor >= SKOR_FASKES_MIRIP
       || (ambigu.has(normFaskes(y.x.nama)) && angkaPembeda(teks) === angkaPembeda(y.x.nama) && !jenisBeda(teks, y.x.nama)))
     .sort((a, b) => Number(b.semua) - Number(a.semua) || Number(b.jenis) - Number(a.jenis) || b.skor - a.skor || Number(b.cabang) - Number(a.cabang)
@@ -953,7 +1011,8 @@ export function putuskanFaskes(teks: string, katalog: FaskesKatalog[], o: OpsiFa
   const samaPersis = (nama: string) => !!n && (normFaskes(nama) === n || normFaskes(namaTampilFaskes(nama)) === n);
   // cariAkun menunjuk satu akun yang jenisnya beda dengan yang ditulis AM (RSUD vs PKM) → bukan calon; diputus peringkat biasa
   const yakinNama = o.yakin ? katalog.find((x) => x.id === o.yakin!.id)?.nama ?? o.yakin.nama : null;
-  if (o.yakin && !jenisBeda(teks, yakinNama)) {
+  const yakinKota = o.yakin ? { nama: yakinNama ?? "", kota: katalog.find((x) => x.id === o.yakin!.id)?.kota ?? null } : null;
+  if (o.yakin && !jenisBeda(teks, yakinNama) && !(yakinKota && kotaBeda(teks, yakinKota, kotaKatalog(katalog)))) {
     const f = katalog.find((x) => x.id === o.yakin!.id);
     const nama = f?.nama ?? o.yakin.nama;
     if (samaPersis(nama)) return { kind: "one", id: o.yakin.id, nama, baru: !!f?.baru };
