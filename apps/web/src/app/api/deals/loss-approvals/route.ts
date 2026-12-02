@@ -1,13 +1,16 @@
 import { gatewayFetch } from "@/lib/gateway";
-import { sessionUser } from "@/lib/admin-guard";
+import { requireFeature } from "@/lib/feature-guard";
 
 export const dynamic = "force-dynamic";
 
 // Gateway → apps/api GET /deals/loss-approvals (daftar loss pending yg boleh
 // diputus user ini). x-user-id → backend scope (HoD cabang / admin semua / AM kosong).
 export async function GET() {
-  const me = await sessionUser();
-  if (!me) return Response.json({ error: "unauthenticated" }, { status: 401 });
+  // Gerbang menu Pipeline (satu-satunya pemakai rute ini) — batas per deal
+  // (AM sendiri / HoD cabang / admin) tetap ditegakkan backend lewat x-user-id.
+  const g = await requireFeature("/pipeline", "view");
+  if (!g.ok) return g.res;
+  const me = g.me;
   try {
     const res = await gatewayFetch(`/deals/loss-approvals`, { headers: { "x-user-id": me.id } });
     const data = await res.json();

@@ -1,5 +1,5 @@
 import { gatewayFetch } from "@/lib/gateway";
-import { sessionUser } from "@/lib/admin-guard";
+import { requireFeature } from "@/lib/feature-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -8,8 +8,11 @@ export const dynamic = "force-dynamic";
 // admin semua) + gate Closing-Lost (loss_reason) + timeline spt_state_log.
 // Body: { to_stage: string, loss_reason?: string, note?: string }.
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const me = await sessionUser();
-  if (!me) return Response.json({ error: "unauthenticated" }, { status: 401 });
+  // Gerbang menu Pipeline (satu-satunya pemakai rute ini) — batas per deal
+  // (AM sendiri / HoD cabang / admin) tetap ditegakkan backend lewat x-user-id.
+  const g = await requireFeature("/pipeline", "view");
+  if (!g.ok) return g.res;
+  const me = g.me;
   const { id } = await ctx.params;
   const body = await req.text();
   try {
