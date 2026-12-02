@@ -1,13 +1,16 @@
 import { gatewayFetch } from "@/lib/gateway";
-import { sessionUser } from "@/lib/admin-guard";
+import { requireFeature } from "@/lib/feature-guard";
 
 export const dynamic = "force-dynamic";
 
 // Gateway → apps/api PATCH/DELETE /deals/:id. x-user-id → backend write-guard
 // (PATCH: AM deal sendiri/HoD cabang/admin; DELETE: admin only).
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const me = await sessionUser();
-  if (!me) return Response.json({ error: "unauthenticated" }, { status: 401 });
+  // Gerbang menu Pipeline (satu-satunya pemakai rute ini) — batas per deal
+  // (AM sendiri / HoD cabang / admin) tetap ditegakkan backend lewat x-user-id.
+  const g = await requireFeature("/pipeline", "view");
+  if (!g.ok) return g.res;
+  const me = g.me;
   const { id } = await ctx.params;
   const body = await req.text();
   try {
@@ -24,8 +27,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 }
 
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const me = await sessionUser();
-  if (!me) return Response.json({ error: "unauthenticated" }, { status: 401 });
+  // Gerbang menu Pipeline (satu-satunya pemakai rute ini) — batas per deal
+  // (AM sendiri / HoD cabang / admin) tetap ditegakkan backend lewat x-user-id.
+  const g = await requireFeature("/pipeline", "view");
+  if (!g.ok) return g.res;
+  const me = g.me;
   const { id } = await ctx.params;
   try {
     const res = await gatewayFetch(`/deals/${encodeURIComponent(id)}`, {
