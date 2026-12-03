@@ -21,7 +21,7 @@
 fastapi>=0.128.8,<0.129
 uvicorn[standard]>=0.39.0,<0.40
 pydantic>=2.13.5
-httpx>=0.28.1
+httpx>=0.29.0
 
 # F-CASHIN pembaca rekening koran (app/koran.py). Keduanya masih mendukung
 # Python 3.9 (diperiksa via requires_python di PyPI, 2026-09-07):
