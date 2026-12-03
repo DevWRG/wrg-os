@@ -14,10 +14,10 @@
   "dependencies": {
     "@hono/node-server": "^1.19.19",
     "exceljs": "^4.4.0",
-    "hono": "^4.13.20",
+    "hono": "^4.13.23",
     "node-cron": "^4.6.0",
     "pdfkit": "^0.21.0",
-    "postgres": "^4.1.1",
+    "postgres": "^4.2.0",
     "pptxgenjs": "^4.0.1"
   },
   "devDependencies": {
