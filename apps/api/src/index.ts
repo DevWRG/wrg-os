@@ -269,7 +269,7 @@ import {
   type AksiApproval,
 } from "./repo/insentif-approval.js";
 import { listHodOptions } from "./repo/master-hod.js";
-import { listDepartments, listEmployees, getEmployee, getRaciMatrix, getMeasurements, saveMeasurements, getOkrOverview, getKpiCatalog, createEmployee, updateEmployee, deleteEmployee, EmployeeInputError, replaceEmployeeDetail, getVoiceAggregate, getHodResolution, getOrgReporting, populateHodKey, getHods, type MeasurementInput, type EmployeeWrite, type SpineDetail } from "./repo/employee-spine.js";
+import { listDepartments, listEmployees, getEmployee, getRaciMatrix, getMeasurements, saveMeasurements, getOkrOverview, getKpiCatalog, createEmployee, updateEmployee, deleteEmployee, activateRoster, EmployeeInputError, replaceEmployeeDetail, getVoiceAggregate, getHodResolution, getOrgReporting, populateHodKey, getHods, type MeasurementInput, type EmployeeWrite, type SpineDetail } from "./repo/employee-spine.js";
 import { type AktorKlaim, listKlaim, getKlaim, updateKategori, decideKlaim, markDibayar, createKlaimManual, deleteKlaim } from "./repo/doc-klaim.js";
 import {
   formatResume,
@@ -5605,6 +5605,16 @@ app.patch("/employee-spine/employees/:id", async (c) => {
     throw e;
   }
   return r.updated ? c.json(r) : c.json({ error: "karyawan tak ditemukan" }, 404);
+});
+// Aktifkan karyawan ke roster bot WA (employee → master_user). Gate admin di BFF.
+app.post("/employee-spine/employees/:id/roster", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  let body: { role?: string; panggilan?: string; wa_number?: string; posisi?: string; wajib_plan_report?: boolean };
+  try { body = await c.req.json(); } catch { return c.json({ error: "invalid JSON body" }, 400); }
+  try { return c.json(await activateRoster(c.req.param("id"), body ?? {}), 201); } catch (e) {
+    if (e instanceof EmployeeInputError) return c.json({ error: e.message }, e.status);
+    throw e;
+  }
 });
 app.delete("/employee-spine/employees/:id", async (c) => {
   if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);

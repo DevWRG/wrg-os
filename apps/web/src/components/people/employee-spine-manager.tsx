@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { LoadingInline } from "@/components/ui/loading";
 import { useConfirm } from "@/components/ui/use-confirm";
 import { SpineDetailEditor, type DetailInit } from "@/components/people/spine-detail-editor";
+import { RosterActivate, type RosterInfo } from "@/components/people/roster-activate";
 
 export interface Dept { key: string; label: string; color: string | null; weights: Record<string, number>; count: number }
 export interface EmployeeItem {
@@ -22,6 +23,7 @@ interface Profile {
   id: string; nama: string; inisial: string | null; dept: string | null; dept_label: string | null; dept_color: string | null; role: string | null;
   atasan_raw: string | null; lokasi: string | null; masa: string | null; panggilan: string | null; cabang: string | null;
   whatsapp: string | null; roster_pending: boolean; quote: string | null; okr_objective: string | null; hod_key: string | null;
+  am_id: string | null; roster: RosterInfo | null;
   weights: Record<string, number>; tools: string[]; tasks: string[]; bsc: Record<string, string[]>;
   okr_kr: string[]; kpi: Kpi[]; pdca: { plan: string | null; do: string | null; check: string | null; act: string | null } | null;
   raci: { process: string; role_type: string; note: string | null }[]; pain: string[]; idea: string[];
@@ -238,6 +240,12 @@ function ProfileView({ p, departments, hods, onBack, onUpdated }: { p: Profile; 
           <Button size="sm" variant="outline" className="text-destructive hover:bg-destructive/10" onClick={removeEmp}>Hapus</Button>
         </div>
       </div>
+
+      <RosterActivate
+        employeeId={p.id} nama={p.nama} panggilan={p.panggilan} whatsapp={p.whatsapp}
+        jabatan={p.role} dept={p.dept} roster={p.roster}
+        onActivated={async () => { const rr = await fetch(`/api/employee-spine/employees/${p.id}`); if (rr.ok) onUpdated((await rr.json()) as Profile); router.refresh(); }}
+      />
 
       {editing && (
         <Card>
