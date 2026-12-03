@@ -4,6 +4,7 @@
 # Rilis berikutnya dari dua paket di bawah menuntut Python >=3.10:
 #   uvicorn 0.52.3  requires_python >=3.10
 #   fastapi 0.141.1 requires_python >=3.10
+#   httpx 0.29.0    requires_python >=3.10  (diperiksa 2026-12-03, #2543)
 # Jadi menaikkan floor ke sana TIDAK meng-upgrade produksi — `pip install -r`
 # akan GAGAL di venv 3.9. Versi di bawah ini adalah yang TERBARU yang masih
 # mendukung 3.9 (diperiksa via requires_python di PyPI, 2026-08-20), dan itu
@@ -17,11 +18,11 @@
 # Jalan keluarnya BUKAN melonggarkan pin ini, tapi memasang Python >=3.10 di
 # mesin produksi lalu membangun ulang .venv. Python 3.9 sudah end-of-life
 # (Okt 2025), jadi ini utang yang perlu dijadwalkan, bukan diabaikan.
-# Aturan abaikan dependabot untuk kedua paket ini ada di .github/dependabot.yml.
+# Aturan abaikan dependabot untuk paket-paket ini ada di .github/dependabot.yml.
 fastapi>=0.128.8,<0.129
 uvicorn[standard]>=0.39.0,<0.40
 pydantic>=2.13.5
-httpx>=0.28.1
+httpx>=0.28.1,<0.29
 
 # F-CASHIN pembaca rekening koran (app/koran.py). Keduanya masih mendukung
 # Python 3.9 (diperiksa via requires_python di PyPI, 2026-09-07):
