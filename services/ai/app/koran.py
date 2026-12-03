@@ -838,8 +838,8 @@ def _png_bytes(buffer: Any, width: int, height: int, stride: int, mode: str) -> 
     """Bungkus bitmap mentah pypdfium2 jadi PNG memakai stdlib (zlib + struct).
 
     Sengaja TIDAK memakai bitmap.to_pil(): itu menyeret Pillow sebagai
-    dependensi ketiga ke venv produksi yang masih terpaku Python 3.9 (lihat
-    requirements.txt). Encoder di bawah ~15 baris, filter 0 per baris, dan sudah
+    dependensi biner ketiga ke venv produksi (lihat requirements.txt). Tetap
+    berlaku setelah upgrade ke Python 3.12: Pillow memang tidak dipasang. Encoder di bawah ~15 baris, filter 0 per baris, dan sudah
     diuji pada halaman 1224x1584 → PNG 183 KB dalam 0,04 detik.
     """
     per_pixel = {"RGB": 3, "RGBA": 4, "L": 1}.get(mode)

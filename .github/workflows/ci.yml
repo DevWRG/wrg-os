@@ -121,20 +121,24 @@ jobs:
           exit $gagal
 
   ai-check:
-    name: services/ai import + unit test
-    # Dikunci ke 24.04: ubuntu-latest pindah ke 26.04 (17 Nov 2026) yang tak lagi menyediakan Python 3.9
-    # untuk setup-python ("version '3.9' ... not found for Ubuntu 26.04"). Naikkan bersama interpreter prod.
+    name: services/ai import + unit test (py${{ matrix.python }})
+    # Masa transisi upgrade interpreter (docs/runbook-upgrade-python-ai.md):
+    # dev sudah 3.12, prod masih .venv Python 3.9.6 sampai cutover Tahap 1b.
+    # Selama itu KEDUA versi diuji: 3.9 menjaga agar tak ada paket yang hanya
+    # terpasang di >=3.10 lolos ke prod (pelajaran #952, uvicorn>=0.52.3);
+    # 3.12 memastikan target baru tetap hijau. Setelah prod 3.12 stabil, hapus
+    # "3.9" dari matrix dan kembalikan runs-on ke ubuntu-latest.
+    # Dikunci ke 24.04: ubuntu-latest (26.04) tak lagi menyediakan Python 3.9.
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.12"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          # SAMA dengan runtime produksi (pm2 native, .venv Python 3.9.6).
-          # Sebelumnya 3.12: CI memasang rilis yang menuntut >=3.10 dan lolos,
-          # padahal produksi tak pernah bisa memasangnya. Itu yang meloloskan
-          # #952 (uvicorn>=0.52.3). Kalau interpreter produksi naik, angka di
-          # sini yang naik lebih dulu.
-          python-version: "3.9"
+          python-version: ${{ matrix.python }}
       - run: pip install -r services/ai/requirements.txt
       - name: Import FastAPI app
         working-directory: services/ai
