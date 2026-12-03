@@ -63,9 +63,13 @@ updates:
     # requirement-nya naik tapi venv produksi tetap di 0.39.0.
     # Buka kembali aturan ini SETELAH interpreter produksi naik ke >=3.10.
     # Lihat catatan lengkap di services/ai/requirements.txt.
+    # httpx: hanya >=0.29 yang diabaikan (0.29.0 menuntut Python >=3.10, #2543);
+    # rilis patch 0.28.x masih boleh masuk.
     ignore:
       - dependency-name: "uvicorn"
       - dependency-name: "fastapi"
+      - dependency-name: "httpx"
+        versions: [">=0.29.0"]
       # pydantic 2.14 juga menuntut Python >=3.10 (#1748 gagal pip install di CI 3.9).
       # Hanya 2.14+ yang diabaikan — patch 2.13.x tetap datang.
       - dependency-name: "pydantic"
