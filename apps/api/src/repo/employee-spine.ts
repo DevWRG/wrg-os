@@ -5,6 +5,7 @@
 import { db } from "../db.js";
 import { resolveHods } from "../hod-resolver.js";
 import { listHods } from "./master-hod.js";
+import { normalizeWa } from "./master.js";
 
 export type Perspective = "fin" | "cust" | "proc" | "learn";
 
@@ -80,7 +81,7 @@ export async function getEmployee(id: string) {
            COALESCE((SELECT json_object_agg(w.perspective, w.weight) FROM bsc_weight w WHERE w.dept = e.dept), '{}') AS weights
     FROM employee e LEFT JOIN department d ON d.key = e.dept WHERE e.id = ${id}`;
   if (!e) return null;
-  const [tools, tasks, bsc, kr, kpis, pdca, raci, voice] = await Promise.all([
+  const [tools, tasks, bsc, kr, kpis, pdca, raci, voice, roster] = await Promise.all([
     sql`SELECT tool FROM employee_tool WHERE employee_id = ${id} ORDER BY seq`,
     sql`SELECT task FROM employee_task WHERE employee_id = ${id} ORDER BY seq`,
     sql`SELECT perspective, objective FROM bsc_objective WHERE employee_id = ${id} ORDER BY perspective, seq`,
@@ -89,6 +90,7 @@ export async function getEmployee(id: string) {
     sql`SELECT plan_step, do_step, check_step, act_step FROM pdca_cycle WHERE employee_id = ${id} ORDER BY seq LIMIT 1`,
     sql`SELECT process, role_type, note FROM raci_assignment WHERE employee_id = ${id} ORDER BY seq`,
     sql`SELECT kind, content FROM voice_item WHERE employee_id = ${id} ORDER BY kind, seq`,
+    e.am_id ? sql`SELECT am_id, panggilan, role, aktif FROM master_user WHERE am_id = ${String(e.am_id)}` : Promise.resolve([]),
   ]);
   const bscByP: Record<string, string[]> = { fin: [], cust: [], proc: [], learn: [] };
   for (const b of bsc) (bscByP[String(b.perspective)] ??= []).push(String(b.objective));
@@ -102,6 +104,10 @@ export async function getEmployee(id: string) {
     whatsapp: e.whatsapp ? String(e.whatsapp) : null, roster_pending: e.roster_pending === true,
     quote: e.quote ? String(e.quote) : null, okr_objective: e.okr_objective ? String(e.okr_objective) : null,
     hod_key: e.hod_key ? String(e.hod_key) : null,
+    am_id: e.am_id ? String(e.am_id) : null,
+    roster: roster[0]
+      ? { am_id: String(roster[0].am_id), panggilan: roster[0].panggilan ? String(roster[0].panggilan) : null, role: String(roster[0].role), aktif: roster[0].aktif === true }
+      : null,
     weights: (e.weights ?? {}) as Record<Perspective, number>,
     tools: tools.map((r) => String(r.tool)),
     tasks: tasks.map((r) => String(r.task)),
@@ -161,7 +167,7 @@ export interface EmployeeWrite {
 // Input karyawan ditolak (format inisial salah / inisial sudah dipakai) — route
 // memetakan `status` ke HTTP.
 export class EmployeeInputError extends Error {
-  constructor(message: string, readonly status: 400 | 409) { super(message); }
+  constructor(message: string, readonly status: 400 | 404 | 409) { super(message); }
 }
 
 // Inisial = 3 huruf kapital (A-Z); kosong → null. Huruf kecil dinaikkan.
@@ -517,4 +523,102 @@ export async function populateHodKey(): Promise<{ total: number; set: number; cl
     if (val) set++; else cleared++;
   }
   return { total: emps.length, set, cleared };
+}
+
+// ── Aktifkan ke roster bot ──────────────────────────────────────────────────
+// Bot WA (#PLAN/#REPORT, plan/report visit, dst.) HANYA mengenali pengirim yang
+// ada di `master_user`. Karyawan baru biasanya dicatat HR di `employee`
+// (roster_pending) saja, lalu pesannya diam-diam diabaikan sebagai
+// `unknown-sender` (tiga karyawan baru, Des 2026). Tombol "Aktifkan ke
+// roster" di /karyawan memanggil ini: buat baris master_user dan tautkan.
+
+// Nilai `master_user.role` yang dipakai sistem (alur inbound bercabang per role:
+// AM = plan/report visit, Teknisi = format per alat, lainnya = tasklist).
+export const ROSTER_ROLES = [
+  "AM", "Admin", "Accounting", "Finance", "GA", "HOD", "HRD", "Logistik",
+  "Operasional", "Purchasing", "Supply Chain", "Teknisi", "Direktur",
+] as const;
+
+export interface RosterActivateInput {
+  role?: string | null; panggilan?: string | null; wa_number?: string | null;
+  posisi?: string | null; wajib_plan_report?: boolean;
+}
+export interface RosterRow {
+  nama: string; panggilan: string; wa_number: string | null; role: string;
+  posisi: string | null; cabang: string | null; wajib_plan_report: boolean;
+}
+
+// Gabungkan input form dengan data employee, lalu validasi. Murni (tanpa DB).
+export function buildRosterRow(
+  emp: { nama: string; panggilan: string | null; whatsapp: string | null; role: string | null; cabang: string | null },
+  input: RosterActivateInput,
+): RosterRow {
+  const panggilan = (input.panggilan ?? emp.panggilan ?? "").trim();
+  // Panggilan = kunci pengenal di grup (sender_jid grup tak membawa nomor), jadi wajib.
+  if (!panggilan) throw new EmployeeInputError("panggilan wajib — isi nama yang ditulis setelah #plan", 400);
+  if (panggilan.length > 50) throw new EmployeeInputError("panggilan maksimal 50 karakter", 400);
+  if (!/[a-z]/i.test(panggilan)) throw new EmployeeInputError("panggilan harus mengandung huruf", 400);
+
+  const role = (input.role ?? "").trim();
+  if (!(ROSTER_ROLES as readonly string[]).includes(role))
+    throw new EmployeeInputError(`role bot wajib salah satu: ${ROSTER_ROLES.join(", ")}`, 400);
+
+  const waRaw = (input.wa_number ?? emp.whatsapp ?? "").trim();
+  const wa = waRaw ? normalizeWa(waRaw) : "";
+  if (wa && !/^62\d{8,13}$/.test(wa)) throw new EmployeeInputError(`nomor WA tidak valid: ${waRaw}`, 400);
+
+  const posisi = (input.posisi ?? emp.role ?? "").trim().slice(0, 100) || null;
+  return {
+    nama: emp.nama.trim().slice(0, 200), panggilan, wa_number: wa || null, role, posisi,
+    cabang: emp.cabang?.trim().slice(0, 50) || null, wajib_plan_report: input.wajib_plan_report ?? true,
+  };
+}
+
+export async function activateRoster(
+  id: string, input: RosterActivateInput,
+): Promise<{ am_id: string; linked: boolean; aktif: boolean }> {
+  return db().begin(async (tx) => {
+    const [e] = await tx`SELECT id, nama, panggilan, whatsapp, role, cabang, am_id FROM employee WHERE id = ${id} FOR UPDATE`;
+    if (!e) throw new EmployeeInputError("karyawan tak ditemukan", 404);
+    if (e.am_id && (await tx`SELECT 1 FROM master_user WHERE am_id = ${String(e.am_id)}`).length)
+      throw new EmployeeInputError(`sudah ada di roster (am_id ${e.am_id})`, 409);
+
+    const row = buildRosterRow(
+      { nama: String(e.nama), panggilan: e.panggilan ? String(e.panggilan) : null, whatsapp: e.whatsapp ? String(e.whatsapp) : null, role: e.role ? String(e.role) : null, cabang: e.cabang ? String(e.cabang) : null },
+      input,
+    );
+
+    // Serialisasi pembuat am_id baru (MAX+1) dan cek bentrok.
+    await tx`SELECT pg_advisory_xact_lock(hashtext('master_user_am_id'))`;
+
+    // Nomor WA sudah terdaftar → orang yang sama yang dulu ditambah lewat /users:
+    // tautkan saja, jangan bikin duplikat.
+    if (row.wa_number) {
+      const [ex] = await tx`
+        SELECT am_id, aktif FROM master_user
+        WHERE regexp_replace(COALESCE(wa_number,''), '[^0-9]', '', 'g') = ${row.wa_number} LIMIT 1`;
+      if (ex) {
+        await tx`UPDATE employee SET am_id = ${String(ex.am_id)}, roster_pending = false WHERE id = ${id}`;
+        return { am_id: String(ex.am_id), linked: true, aktif: ex.aktif === true };
+      }
+    }
+
+    // Panggilan kembar di user aktif bikin resolver nama tampilan ambigu.
+    const [clash] = await tx`
+      SELECT am_id, nama FROM master_user WHERE aktif AND lower(panggilan) = lower(${row.panggilan}) LIMIT 1`;
+    if (clash) throw new EmployeeInputError(`panggilan "${row.panggilan}" sudah dipakai ${clash.nama} (am_id ${clash.am_id}) — pakai panggilan lain`, 409);
+
+    const [{ next }] = await tx`
+      SELECT (COALESCE(MAX(am_id::int), 0) + 1)::text AS next FROM master_user WHERE am_id ~ '^[0-9]+$'`;
+    const amId = String(next);
+    await tx`
+      INSERT INTO master_user (am_id, nama, panggilan, wa_number, role, posisi, cabang, aktif, wajib_plan_report)
+      VALUES (${amId}, ${row.nama}, ${row.panggilan}, ${row.wa_number}, ${row.role}, ${row.posisi}, ${row.cabang}, true, ${row.wajib_plan_report})`;
+    await tx`
+      UPDATE employee SET am_id = ${amId}, roster_pending = false,
+        panggilan = COALESCE(NULLIF(panggilan, ''), ${row.panggilan}),
+        whatsapp = COALESCE(NULLIF(whatsapp, ''), ${row.wa_number})
+      WHERE id = ${id}`;
+    return { am_id: amId, linked: false, aktif: true };
+  });
 }
