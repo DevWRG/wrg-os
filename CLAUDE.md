@@ -93,7 +93,7 @@ final yang dipakai sales. Repo API `apps/api/src/repo/pricebook.ts` → `/priceb
 
 ## Operasi / Deploy (native pm2 di Mac)
 
-Proses pm2 (port): `wrg-prod-ai` (8100, uvicorn .venv), `wrg-prod-api` (4100, dist/index.js),
+Proses pm2 (port): `wrg-prod-ai` (8100, uvicorn .venv — Python 3.9.6, sedang dipindah ke 3.12 Homebrew; lihat docs/runbook-upgrade-python-ai.md), `wrg-prod-api` (4100, dist/index.js),
 `wrg-prod-web` (3100, next). Auto-boot via LaunchAgent
 (`~/Library/LaunchAgents/pm2.development.plist`, Label com.PM2).
 

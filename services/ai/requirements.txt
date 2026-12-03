@@ -1,6 +1,9 @@
 # PLAFON PYTHON 3.9 — jangan naikkan floor tanpa menaikkan interpreter dulu.
 #
-# Runtime produksi (pm2 native, .venv dari /usr/bin/python3) = Python 3.9.6.
+# Runtime produksi (pm2 native, .venv dari Python CLT) = Python 3.9.6.
+# Sedang dipindah ke Python 3.12 (Homebrew) — lihat
+# docs/runbook-upgrade-python-ai.md. Dev sudah 3.12; pin di bawah tetap
+# berlaku sampai prod 3.12 stabil (Tahap 3 runbook yang melepasnya).
 # Rilis berikutnya dari dua paket di bawah menuntut Python >=3.10:
 #   uvicorn 0.52.3  requires_python >=3.10
 #   fastapi 0.141.1 requires_python >=3.10
@@ -28,7 +31,7 @@ httpx>=0.28.1,<0.29
 # Python 3.9 (diperiksa via requires_python di PyPI, 2026-09-07):
 #   pypdf 6.17.0      requires_python >=3.9  — ekstraksi teks PDF
 #   pypdfium2 5.13.0  requires_python >=3.6  — render halaman jadi bitmap
-# Diuji langsung di venv Python 3.9.6 (interpreter yang sama dgn produksi).
+# Diuji langsung di venv Python 3.9.6 (prod) dan 3.12.16 (dev, 2026-12-03).
 #
 # TIDAK memakai Pillow: bitmap pypdfium2 dibungkus jadi PNG oleh encoder stdlib
 # (zlib+struct) di app/koran.py, supaya venv 3.9 tak menanggung satu dependensi
