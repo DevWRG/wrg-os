@@ -1,11 +1,11 @@
 {
   "schemaVersion": "1.0.0",
-  "lastUpdate": "2026-12-03T00:00:13Z",
+  "lastUpdate": "2026-12-04T00:00:15Z",
   "generatedBy": "sync-state.sh (Warp cron/manual)",
   "production": {
-    "version": "v1.362.5",
-    "releasedAt": "2026-12-02T11:23:59Z",
-    "totalReleases": 749,
+    "version": "v1.363.0",
+    "releasedAt": "2026-12-03T04:25:54Z",
+    "totalReleases": 750,
     "goLiveDate": "2026-06-15"
   },
   "infrastructure": {
@@ -16,31 +16,31 @@
         "name": "wrg-prod-ai",
         "port": "8100",
         "status": "LIVE",
-        "uptime_sec": 45354
+        "uptime_sec": 69562
       },
       {
         "name": "wrg-prod-api",
         "port": "4100",
         "status": "LIVE",
-        "uptime_sec": 45354
+        "uptime_sec": 69563
       },
       {
         "name": "wrg-prod-web",
         "port": "3100",
         "status": "LIVE",
-        "uptime_sec": 45354
+        "uptime_sec": 69562
       },
       {
         "name": "wrg-prod-cftunnel",
         "port": null,
         "status": "LIVE",
-        "uptime_sec": 68772
+        "uptime_sec": 155174
       },
       {
         "name": "wrg-prod-deployhook",
         "port": null,
         "status": "LIVE",
-        "uptime_sec": 68772
+        "uptime_sec": 155174
       }
     ],
     "servicesLive": 5,
@@ -63,7 +63,7 @@
   },
   "_meta": {
     "source": "Auto-generated dari pm2 jlist + gh CLI + .env.prod",
-    "syncedAt": "2026-12-03T00:00:13Z",
+    "syncedAt": "2026-12-04T00:00:15Z",
     "host": "Mac-mini-Development.local"
   },
   "tooling": {
