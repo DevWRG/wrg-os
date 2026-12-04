@@ -82,10 +82,27 @@ final yang dipakai sales. Repo API `apps/api/src/repo/pricebook.ts` → `/priceb
 ## Workflow Git/Rilis (WAJIB diikuti)
 
 1. `feature/*` → PR → **dev**. Tunggu CI hijau (Lint·Typecheck·Build + services/ai import check), lalu merge.
-2. Promotion PR **dev → main**. User yang merge.
+2. Ke prod lewat **PR port**: branch `port/<topik>-main` dari `origin/main` (cherry-pick/port perubahan
+   yang dibutuhkan) → PR ke **main**. **User yang merge.** Promotion penuh dev → main sudah tidak dipakai:
+   per Des 2026 dev ±1.400 commit di depan main (promosi penuh terakhir, #1282, ditutup tanpa merge).
+   Akibatnya fix yang sudah merge ke dev **belum tentu ada di prod** — sebelum bilang "sudah di prod",
+   cek simbolnya di `origin/main`. Sebelum buka PR ke main: `gh pr list --base main --state open` (cegah PR kembar).
 3. `release.yml` auto-tag semver di main: `BREAKING CHANGE`/`<type>!:` → major; `feat:` → minor;
    **selain itu → patch** — termasuk `docs:`/`chore:`/`style:`, jadi commit apa pun ke main bikin tag baru.
-4. Setelah user konfirm merge: cek CI, konfirm tag, lalu **deploy**.
+4. **Deploy otomatis**: LaunchAgent `com.wrg.autodeploy` (tiap 120 dtk) menjalankan `scripts/ops/auto-deploy.sh`
+   → kalau `origin/main` maju: `scripts/ops/deploy-prod.sh --yes` (pull → build → migrasi auto-apply + backup →
+   restart api/web/ai). Merge ke main mendarat ±2 menit kemudian **tanpa menunggu CI**. Setelah user konfirm
+   merge: cek CI, konfirm tag, cek `~/DevWRG/ops/auto-deploy.log` — deploy manual hanya bila log tak
+   menunjukkan sha merge itu. Detail: `docs/AUTO-DEPLOY.md`.
+
+- **Branch protection main kosong** (per Des 2026: tanpa required review/status check) — GitHub TIDAK
+  memblok merge saat CI merah. Tunggu CI hijau secara manual.
+- `.github/workflows/sync-main-to-dev.yml` merge main → dev otomatis tiap push ke main; kalau konflik ia
+  gagal **tanpa alarm** (`gh run list --workflow sync-main-to-dev.yml --limit 5`). Back-merge manual
+  wajib merge commit (bukan squash), supaya main tetap leluhur dev.
+- Checkout `~/DevWRG/wrg-os` = checkout yang dijalankan prod: jangan checkout branch/edit di sana. Kalau
+  ia tertinggal di branch selain main, auto-deploy **berhenti diam-diam** (log "skip: bukan main").
+  Kerja fitur pakai `git worktree add`.
 
 - Commit message diakhiri: `Co-Authored-By: Claude ...`. PR body diakhiri tag Claude Code.
 - **Jangan pernah** bypass pnpm `minimumReleaseAge` (no `--lockfile` hacks).
@@ -167,14 +184,14 @@ stok-gudang-sync, insentif-compute.
 - `insentif-compute` (harian 02:30, `INSENTIF_COMPUTE_ENABLED`) menghitung ulang insentif F67 bulan **berjalan + bulan lalu** (pelunasan Agustus bisa terjadi Oktober). Membaca Effort/Presales dari `insentif_effort` (184) dan **tidak menimpa** rekap yang sudah lewat tahap review.
 - `stok-gudang-sync` (harian 02:00, `STOCK_BRANCH_SYNC_ENABLED`) menarik stok **per gudang** ke `item_stock_branch` lewat `item/detail.do` per SKU — jalur satu-satunya yang membawa saldo per gudang (#836). Berbatas per run (`STOCK_BRANCH_SYNC_LIMIT`, default 1500 dari ±5.900 SKU), melanjutkan dari yang paling lama tak tersegarkan. Flag TIDAK ikut `AGENT_SCHEDULE_ENABLED`: job ini menulis ke tabel yang juga diisi CSV opname tim gudang.
 - `watchpoint-snapshot` (Senin 06:00, `WATCHPOINT_SNAPSHOT_ENABLED`) membekukan metric computed minggu lalu ke `watchpoint_weekly` — sumber riwayat tab **WatchPoint → Weekly** & deck PPTX. Tanpa job ini minggu lewat ikut berubah tiap dibuka.
-- `senin-brief` (Senin 06:30, `SENIN_BRIEF_ENABLED`, F85) menilai kesiapan materi 8 HoD atas minggu yang baru tutup (5 cek deterministik → SIAP / PERLU KLARIFIKASI / TIDAK SIAP + Overall Health), simpan ke `senin_brief`, WA ke Direktur. LLM (`/senin-brief`) hanya menulis narasi — status tak pernah dari LLM. Generate ulang manual: `POST /senin-brief/run` (default tanpa WA).
+- `senin-brief` — **NONAKTIF di prod sejak 1 Des 2026** (`SENIN_BRIEF_ENABLED=false`); jangan dinyalakan tanpa diminta user. (Senin 06:30, F85) Menilai kesiapan materi 8 HoD atas minggu yang baru tutup (5 cek deterministik → SIAP / PERLU KLARIFIKASI / TIDAK SIAP + Overall Health), simpan ke `senin_brief`, WA ke Direktur. LLM (`/senin-brief`) hanya menulis narasi — status tak pernah dari LLM. Generate ulang manual: `POST /senin-brief/run` (default tanpa WA).
 - `weekly-briefing` (Senin 07:00, `WEEKLY_BRIEFING_ENABLED`, F63) membaca rekap+resume minggu lalu → LLM (`/weekend-briefing` mode `senin`) menyusun briefing minggu depan → simpan ke `briefing_mingguan` (tab **Briefing Mingguan** di `/briefings`) → WA ke Direktur berupa LINK saja (target `WEEKLY_BRIEFING_TARGET`, kosong = Direktur). Narasi gagal = tersimpan tanpa WA. Generate ulang manual: `POST /weekly-briefing/run` (default dry-run).
 - `so-pacing` (hari kerja 14:10, `SO_PACING_ALERT_ENABLED`, F21) — pacing sales bulan berjalan per region (faktur netto via `periodAgg` + SO terbuka "Menunggu diproses", salesman dari item `raw->>'salesman1Id'`) vs target bulan `sales_region_target` diprorata hari kerja; WA ke grup HoD hanya bila ada region <50%. Endpoint `GET /sales/so-pacing`, `POST /sales/so-pacing/run` (default dry-run).
 
 **Target broadcast WA harus ditentukan user, bukan diinferensi agent.** Crontab legacy
 sudah cutover (dash-free file di-install user; sandbox blok edit crontab).
 
-**Reminder "Daily Sales Update HoD"** (rotasi Yogi=ganjil/Rocky=genap ke grup Koord HoD, 20:00 Sen–Jum) BUKAN di sini — itu **cron openclaw** (`openclaw cron list`, store `~/.openclaw/cron/jobs.json`), agent menyusun pesannya dinamis. Pernah hilang & di-recreate; lihat memory `wrg-os-openclaw-hod-reminder`.
+**Reminder "Daily Sales Update HoD"** (rotasi Yogi=ganjil/Rocky=genap ke grup Koord HoD, 20:00 Sen–Jum) BUKAN di sini — dikirim **agent openclaw**. Jun–Nov 2026 dipicu LaunchAgent `com.wrg.hod-reminder-guard` (`~/DevWRG/ops/hod-reminder-guard.sh` → `openclaw cron run <id>`). **Status per Des 2026: tidak berjalan** — plist guard di-rename `*.disabled-2026-11-16`, dan job-nya tidak ada lagi di `openclaw cron list`. openclaw ≥2026.9 menyimpan cron di SQLite (`~/.openclaw/cron/jobs.json` tinggal `jobs.json.migrated`), jadi baca lewat CLI, bukan file. Jangan dibuat ulang tanpa instruksi user; lihat memory `wrg-os-openclaw-hod-reminder`.
 
 ## Gotcha penting
 
