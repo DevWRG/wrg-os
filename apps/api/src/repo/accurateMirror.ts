@@ -52,13 +52,13 @@ export async function upsertItems(
   for (const r of rows) {
     if (r.id === undefined || r.id === null) continue;
     await sql`
-      INSERT INTO accurate_item (id, no, name, category, unit_price, quantity, available, unit, raw, last_synced_at)
+      INSERT INTO accurate_item_semua (id, no, name, category, unit_price, quantity, available, unit, raw, last_synced_at)
       VALUES (${r.id}, ${r.no ?? null}, ${r.name ?? null}, ${r.category ?? null}, ${r.unit_price ?? null}, ${r.quantity ?? null}, ${r.available ?? null}, ${r.unit ?? null}, ${sql.json(j(r.raw ?? {}))}, now())
       ON CONFLICT (id) DO UPDATE SET no=EXCLUDED.no, name=EXCLUDED.name,
         category=EXCLUDED.category, unit_price=EXCLUDED.unit_price,
-        quantity=COALESCE(EXCLUDED.quantity, accurate_item.quantity),
-        available=COALESCE(EXCLUDED.available, accurate_item.available),
-        unit=COALESCE(EXCLUDED.unit, accurate_item.unit),
+        quantity=COALESCE(EXCLUDED.quantity, accurate_item_semua.quantity),
+        available=COALESCE(EXCLUDED.available, accurate_item_semua.available),
+        unit=COALESCE(EXCLUDED.unit, accurate_item_semua.unit),
         raw=EXCLUDED.raw, last_synced_at=now()
     `;
     n += 1;
@@ -100,20 +100,20 @@ export async function upsertSalesOrders(
       // Baris lain yang menempati id ini pasti sisa dokumen lama: id Accurate unik
       // per dokumen, jadi nomor berbeda di id yang sama = baris yatim. Dibuang dulu
       // supaya INSERT di bawah tak tabrakan primary key (item ikut via ON DELETE CASCADE).
-      await sql`DELETE FROM accurate_sales_order WHERE id = ${r.id} AND number IS DISTINCT FROM ${r.number}`;
+      await sql`DELETE FROM accurate_sales_order_semua WHERE id = ${r.id} AND number IS DISTINCT FROM ${r.number}`;
       await sql`
-        INSERT INTO accurate_sales_order (id, number, trans_date, customer_name, customer_id, status, total_amount, raw, last_synced_at)
+        INSERT INTO accurate_sales_order_semua (id, number, trans_date, customer_name, customer_id, status, total_amount, raw, last_synced_at)
         VALUES (${r.id}, ${r.number}, ${r.trans_date ?? null}, ${r.customer_name ?? null}, (SELECT c.id FROM accurate_customer c WHERE c.id = ${r.customer_id ?? null}), ${r.status ?? null}, ${r.total_amount ?? null}, ${sql.json(j(r.raw ?? {}))}, now())
         ON CONFLICT (number) WHERE number IS NOT NULL DO UPDATE SET
           id=EXCLUDED.id, trans_date=EXCLUDED.trans_date,
           customer_name=EXCLUDED.customer_name, customer_id=EXCLUDED.customer_id, status=EXCLUDED.status, total_amount=EXCLUDED.total_amount,
           raw=EXCLUDED.raw, last_synced_at=now(),
-          items_synced_at=CASE WHEN accurate_sales_order.id <> EXCLUDED.id THEN NULL
-                               ELSE accurate_sales_order.items_synced_at END
+          items_synced_at=CASE WHEN accurate_sales_order_semua.id <> EXCLUDED.id THEN NULL
+                               ELSE accurate_sales_order_semua.items_synced_at END
       `;
     } else {
       await sql`
-        INSERT INTO accurate_sales_order (id, number, trans_date, customer_name, customer_id, status, total_amount, raw, last_synced_at)
+        INSERT INTO accurate_sales_order_semua (id, number, trans_date, customer_name, customer_id, status, total_amount, raw, last_synced_at)
         VALUES (${r.id}, ${null}, ${r.trans_date ?? null}, ${r.customer_name ?? null}, (SELECT c.id FROM accurate_customer c WHERE c.id = ${r.customer_id ?? null}), ${r.status ?? null}, ${r.total_amount ?? null}, ${sql.json(j(r.raw ?? {}))}, now())
         ON CONFLICT (id) DO UPDATE SET number=EXCLUDED.number, trans_date=EXCLUDED.trans_date,
           customer_name=EXCLUDED.customer_name, customer_id=EXCLUDED.customer_id, status=EXCLUDED.status, total_amount=EXCLUDED.total_amount,
@@ -147,10 +147,10 @@ const rawId = (raw: unknown, key: string): number | null => {
 
 export async function replaceSalesOrderItems(orderId: number, lines: MirrorLine[]): Promise<number> {
   const sql = db();
-  await sql`DELETE FROM accurate_sales_order_item WHERE order_id = ${orderId}`;
+  await sql`DELETE FROM accurate_sales_order_item_semua WHERE order_id = ${orderId}`;
   for (const l of lines) {
     await sql`
-      INSERT INTO accurate_sales_order_item (order_id, line_no, item_no, item_name, qty, unit, raw, line_id)
+      INSERT INTO accurate_sales_order_item_semua (order_id, line_no, item_no, item_name, qty, unit, raw, line_id)
       VALUES (${orderId}, ${l.line_no}, ${l.item_no ?? null}, ${l.item_name ?? null}, ${l.qty ?? null},
               ${l.unit ?? null}, ${sql.json(j(l.raw ?? {}))}, ${rawId(l.raw, "id")})
       ON CONFLICT (order_id, line_no) DO UPDATE SET
@@ -158,16 +158,16 @@ export async function replaceSalesOrderItems(orderId: number, lines: MirrorLine[
         unit=EXCLUDED.unit, raw=EXCLUDED.raw, line_id=EXCLUDED.line_id
     `;
   }
-  await sql`UPDATE accurate_sales_order SET items_synced_at = now() WHERE id = ${orderId}`;
+  await sql`UPDATE accurate_sales_order_semua SET items_synced_at = now() WHERE id = ${orderId}`;
   return lines.length;
 }
 
 export async function replaceDeliveryOrderItems(deliveryId: number, lines: MirrorLine[]): Promise<number> {
   const sql = db();
-  await sql`DELETE FROM accurate_delivery_order_item WHERE delivery_id = ${deliveryId}`;
+  await sql`DELETE FROM accurate_delivery_order_item_semua WHERE delivery_id = ${deliveryId}`;
   for (const l of lines) {
     await sql`
-      INSERT INTO accurate_delivery_order_item (delivery_id, line_no, item_no, item_name, qty, unit, raw,
+      INSERT INTO accurate_delivery_order_item_semua (delivery_id, line_no, item_no, item_name, qty, unit, raw,
                                                 sales_order_id, sales_order_detail_id)
       VALUES (${deliveryId}, ${l.line_no}, ${l.item_no ?? null}, ${l.item_name ?? null}, ${l.qty ?? null},
               ${l.unit ?? null}, ${sql.json(j(l.raw ?? {}))},
@@ -178,7 +178,7 @@ export async function replaceDeliveryOrderItems(deliveryId: number, lines: Mirro
         sales_order_id=EXCLUDED.sales_order_id, sales_order_detail_id=EXCLUDED.sales_order_detail_id
     `;
   }
-  await sql`UPDATE accurate_delivery_order SET items_synced_at = now() WHERE id = ${deliveryId}`;
+  await sql`UPDATE accurate_delivery_order_semua SET items_synced_at = now() WHERE id = ${deliveryId}`;
   return lines.length;
 }
 
@@ -192,11 +192,11 @@ export async function pendingItemDocs(
   const rows =
     entity === "so"
       ? await sql<{ id: string }[]>`
-          SELECT id FROM accurate_sales_order
+          SELECT id FROM accurate_sales_order_semua
           WHERE items_synced_at IS NULL AND trans_date >= CURRENT_DATE - ${sinceDays}::int
           ORDER BY trans_date DESC NULLS LAST LIMIT ${limit}`
       : await sql<{ id: string }[]>`
-          SELECT id FROM accurate_delivery_order
+          SELECT id FROM accurate_delivery_order_semua
           WHERE items_synced_at IS NULL AND trans_date >= CURRENT_DATE - ${sinceDays}::int
           ORDER BY trans_date DESC NULLS LAST LIMIT ${limit}`;
   return rows.map((r) => Number(r.id));
@@ -216,10 +216,10 @@ export async function countPendingItemDocs(
   const rows =
     entity === "so"
       ? await sql<{ n: number }[]>`
-          SELECT count(*)::int AS n FROM accurate_sales_order
+          SELECT count(*)::int AS n FROM accurate_sales_order_semua
           WHERE items_synced_at IS NULL AND trans_date >= CURRENT_DATE - ${sinceDays}::int`
       : await sql<{ n: number }[]>`
-          SELECT count(*)::int AS n FROM accurate_delivery_order
+          SELECT count(*)::int AS n FROM accurate_delivery_order_semua
           WHERE items_synced_at IS NULL AND trans_date >= CURRENT_DATE - ${sinceDays}::int`;
   return Number(rows[0]?.n ?? 0);
 }
@@ -241,20 +241,20 @@ export async function upsertDeliveryOrders(
   for (const r of rows) {
     if (r.id === undefined || r.id === null) continue;
     if (r.number) {
-      await sql`DELETE FROM accurate_delivery_order WHERE id = ${r.id} AND number IS DISTINCT FROM ${r.number}`;
+      await sql`DELETE FROM accurate_delivery_order_semua WHERE id = ${r.id} AND number IS DISTINCT FROM ${r.number}`;
       await sql`
-        INSERT INTO accurate_delivery_order (id, number, trans_date, customer_name, customer_id, ship_to, status, raw, last_synced_at)
+        INSERT INTO accurate_delivery_order_semua (id, number, trans_date, customer_name, customer_id, ship_to, status, raw, last_synced_at)
         VALUES (${r.id}, ${r.number}, ${r.trans_date ?? null}, ${r.customer_name ?? null}, (SELECT c.id FROM accurate_customer c WHERE c.id = ${r.customer_id ?? null}), ${r.ship_to ?? null}, ${r.status ?? null}, ${sql.json(j(r.raw ?? {}))}, now())
         ON CONFLICT (number) WHERE number IS NOT NULL DO UPDATE SET
           id=EXCLUDED.id, trans_date=EXCLUDED.trans_date,
           customer_name=EXCLUDED.customer_name, customer_id=EXCLUDED.customer_id, ship_to=EXCLUDED.ship_to, status=EXCLUDED.status,
           raw=EXCLUDED.raw, last_synced_at=now(),
-          items_synced_at=CASE WHEN accurate_delivery_order.id <> EXCLUDED.id THEN NULL
-                               ELSE accurate_delivery_order.items_synced_at END
+          items_synced_at=CASE WHEN accurate_delivery_order_semua.id <> EXCLUDED.id THEN NULL
+                               ELSE accurate_delivery_order_semua.items_synced_at END
       `;
     } else {
       await sql`
-        INSERT INTO accurate_delivery_order (id, number, trans_date, customer_name, customer_id, ship_to, status, raw, last_synced_at)
+        INSERT INTO accurate_delivery_order_semua (id, number, trans_date, customer_name, customer_id, ship_to, status, raw, last_synced_at)
         VALUES (${r.id}, ${null}, ${r.trans_date ?? null}, ${r.customer_name ?? null}, (SELECT c.id FROM accurate_customer c WHERE c.id = ${r.customer_id ?? null}), ${r.ship_to ?? null}, ${r.status ?? null}, ${sql.json(j(r.raw ?? {}))}, now())
         ON CONFLICT (id) DO UPDATE SET number=EXCLUDED.number, trans_date=EXCLUDED.trans_date,
           customer_name=EXCLUDED.customer_name, customer_id=EXCLUDED.customer_id, ship_to=EXCLUDED.ship_to, status=EXCLUDED.status,
@@ -479,7 +479,7 @@ export async function replaceItemStockBranch(
     `;
     ditulis += 1;
   }
-  await sql`UPDATE accurate_item SET stock_synced_at = now() WHERE id = ${itemId}`;
+  await sql`UPDATE accurate_item_semua SET stock_synced_at = now() WHERE id = ${itemId}`;
   return ditulis;
 }
 
