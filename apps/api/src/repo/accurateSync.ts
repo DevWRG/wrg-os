@@ -122,7 +122,7 @@ async function upsertInvoiceDetail(d: Detail): Promise<boolean> {
   }
 
   await sql`
-    INSERT INTO accurate_invoice
+    INSERT INTO accurate_invoice_semua
       (id, number, customer_id, branch_id, tanggal, taxable_amount, tax_amount, total, paid,
        outstanding, status, salesman_id, salesman_name, raw, last_synced_at)
     VALUES
@@ -149,8 +149,8 @@ async function upsertInvoiceDetail(d: Detail): Promise<boolean> {
       --      berumur (hari ini − tanggal terbit) dan kena CF 0,50 massal.
       lunas_at = CASE
         WHEN EXCLUDED.status <> 'PAID' THEN NULL
-        WHEN accurate_invoice.lunas_at IS NOT NULL THEN accurate_invoice.lunas_at
-        WHEN accurate_invoice.status = 'OPEN' THEN COALESCE(
+        WHEN accurate_invoice_semua.lunas_at IS NOT NULL THEN accurate_invoice_semua.lunas_at
+        WHEN accurate_invoice_semua.status = 'OPEN' THEN COALESCE(
           -- CASE bersarang, bukan AND: hanya CASE yang menjamin regex dicek SEBELUM to_date.
           CASE WHEN EXCLUDED.raw->>'lastPaymentDate' ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' THEN
             CASE WHEN to_date(EXCLUDED.raw->>'lastPaymentDate', 'DD/MM/YYYY') BETWEEN EXCLUDED.tanggal AND CURRENT_DATE
@@ -174,24 +174,24 @@ async function upsertInvoiceDetail(d: Detail): Promise<boolean> {
     `;
   }
 
-  await sql`DELETE FROM accurate_invoice_item WHERE invoice_id = ${invId}`;
+  await sql`DELETE FROM accurate_invoice_item_semua WHERE invoice_id = ${invId}`;
   let lineNo = 0;
   for (const it of (d.detailItem ?? []) as Detail[]) {
     lineNo += 1;
     const itemId = it.item?.id ?? it.itemId ?? null;
     if (itemId != null) {
       await sql`
-        INSERT INTO accurate_item (id, no, name, category, unit_price, raw, last_synced_at)
+        INSERT INTO accurate_item_semua (id, no, name, category, unit_price, raw, last_synced_at)
         VALUES (${itemId}, ${it.item?.no ?? null}, ${it.item?.name ?? null}, ${it.item?.itemType ?? null},
                 ${num(it.unitPrice)}, ${sql.json((it.item ?? {}) as Parameters<typeof sql.json>[0])}, now())
-        ON CONFLICT (id) DO UPDATE SET no = COALESCE(EXCLUDED.no, accurate_item.no),
-          name = COALESCE(EXCLUDED.name, accurate_item.name),
-          category = COALESCE(EXCLUDED.category, accurate_item.category),
+        ON CONFLICT (id) DO UPDATE SET no = COALESCE(EXCLUDED.no, accurate_item_semua.no),
+          name = COALESCE(EXCLUDED.name, accurate_item_semua.name),
+          category = COALESCE(EXCLUDED.category, accurate_item_semua.category),
           unit_price = EXCLUDED.unit_price, last_synced_at = now()
       `;
     }
     await sql`
-      INSERT INTO accurate_invoice_item (invoice_id, item_id, line_no, qty, unit, unit_price, discount_amount, total, raw)
+      INSERT INTO accurate_invoice_item_semua (invoice_id, item_id, line_no, qty, unit, unit_price, discount_amount, total, raw)
       VALUES (${invId}, ${itemId}, ${lineNo}, ${num(it.quantity)},
               ${it.itemUnit?.name ?? it.itemUnitName ?? null}, ${num(it.unitPrice)},
               ${num(it.itemCashDiscount)}, ${num(it.totalPrice)},
@@ -742,7 +742,7 @@ export async function syncAccurateInvoices(
   let existingIds: Set<number> | null = null;
   if (opts.skipExisting) {
     const sql = db();
-    const rows = await sql<{ id: string }[]>`SELECT id FROM accurate_invoice`;
+    const rows = await sql<{ id: string }[]>`SELECT id FROM accurate_invoice_semua`;
     existingIds = new Set(rows.map((r) => Number(r.id)));
   }
 
@@ -854,12 +854,12 @@ export async function arsipkanFakturHilang(id: string, pesan: string): Promise<{
   const sql = db();
   return (await sql.begin(async (tx) => {
     const [inv] = await tx`
-      WITH inv AS (DELETE FROM accurate_invoice WHERE id = ${id}::bigint RETURNING *),
-           it  AS (DELETE FROM accurate_invoice_item WHERE invoice_id = ${id}::bigint RETURNING *)
+      WITH inv AS (DELETE FROM accurate_invoice_semua WHERE id = ${id}::bigint RETURNING *),
+           it  AS (DELETE FROM accurate_invoice_item_semua WHERE invoice_id = ${id}::bigint RETURNING *)
       INSERT INTO accurate_invoice_hilang
         (id, number, customer_id, tanggal, total, outstanding, status, ada_kembaran, pesan_accurate, baris, items)
       SELECT inv.id, inv.number, inv.customer_id, inv.tanggal, inv.total, inv.outstanding, inv.status,
-             EXISTS (SELECT 1 FROM accurate_invoice b WHERE b.number = inv.number AND b.id <> inv.id),
+             EXISTS (SELECT 1 FROM accurate_invoice_semua b WHERE b.number = inv.number AND b.id <> inv.id),
              ${pesan}, to_jsonb(inv), COALESCE((SELECT jsonb_agg(to_jsonb(it)) FROM it), '[]'::jsonb)
         FROM inv
       ON CONFLICT (id) DO NOTHING
@@ -870,7 +870,7 @@ export async function arsipkanFakturHilang(id: string, pesan: string): Promise<{
       await tx`
         DELETE FROM ar_aging_base
          WHERE invoice_no = ${inv.number} AND customer_id = ${String(inv.customer_id)}
-           AND NOT EXISTS (SELECT 1 FROM accurate_invoice WHERE number = ${inv.number})`;
+           AND NOT EXISTS (SELECT 1 FROM accurate_invoice_semua WHERE number = ${inv.number})`;
     }
     return { outstanding: Number(inv.outstanding ?? 0), kembaran: inv.ada_kembaran === true };
   })) as { outstanding: number; kembaran: boolean } | null;
@@ -890,14 +890,14 @@ export async function refreshOpenInvoices(
     const maxHilang = Math.max(0, opts.maxHilang ?? 500);
 
     // Kontrol: faktur yang paling baru disinkron PASTI ada di Accurate.
-    const [kontrol] = await sql<{ id: string }[]>`SELECT id::text FROM accurate_invoice ORDER BY last_synced_at DESC NULLS LAST LIMIT 1`;
+    const [kontrol] = await sql<{ id: string }[]>`SELECT id::text FROM accurate_invoice_semua ORDER BY last_synced_at DESC NULLS LAST LIMIT 1`;
     if (kontrol) {
       const k = await accGet(creds, "/accurate/api/sales-invoice/detail.do", `id=${kontrol.id}`);
       if (k?.s !== true) return { ok: false, error: `faktur kontrol ${kontrol.id} tak terbaca — sapuan dibatalkan: ${JSON.stringify(k?.d).slice(0, 160)}` };
     }
 
     const rows = await sql<{ id: string }[]>`
-      SELECT id::text FROM accurate_invoice
+      SELECT id::text FROM accurate_invoice_semua
        WHERE status = 'OPEN' AND last_synced_at < now() - make_interval(hours => ${staleHours})
        ORDER BY last_synced_at ASC LIMIT ${maxCalls}`;
     let refreshed = 0;
@@ -941,7 +941,7 @@ export async function refreshOpenInvoices(
     }
     if (batch.length > 0) await refreshAgingFromAccurate(batch);
     const [sisa] = await sql<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM accurate_invoice
+      SELECT count(*)::int AS n FROM accurate_invoice_semua
        WHERE status = 'OPEN' AND last_synced_at < now() - make_interval(hours => ${staleHours})`;
     const res: OpenRefreshResult = {
       ok: true, candidates: rows.length, refreshed, nowPaid, hilang, hilangKembaran, nilaiHilang, failed,
@@ -1540,7 +1540,7 @@ async function syncPurchaseInvoicesInner(
   const sql = db();
   const maxPages = opts.maxPages ?? 60;
   const detailLimit = opts.detailLimit ?? 300;
-  const [wm] = await sql`SELECT max(accurate_last_update)::text AS w FROM accurate_purchase_invoice`;
+  const [wm] = await sql`SELECT max(accurate_last_update)::text AS w FROM accurate_purchase_invoice_semua`;
   const full = opts.full || !wm?.w;
   // Mundur 1 jam: lastUpdate per detik, dua faktur bisa berbagi detik di batas halaman (upsert idempoten).
   const watermark = full ? null : new Date(new Date(String(wm.w)).getTime() - 3600_000);
@@ -1564,7 +1564,7 @@ async function syncPurchaseInvoicesInner(
 
     const ids = rows.map((r) => Number(r.id));
     const existing = new Set(
-      (await sql`SELECT accurate_id FROM accurate_purchase_invoice WHERE accurate_id = ANY(${ids}::bigint[])`).map((r) => Number(r.accurate_id)),
+      (await sql`SELECT accurate_id FROM accurate_purchase_invoice_semua WHERE accurate_id = ANY(${ids}::bigint[])`).map((r) => Number(r.accurate_id)),
     );
     const mapped: AccurateInvoiceHeader[] = [];
     let allOlder = true;
