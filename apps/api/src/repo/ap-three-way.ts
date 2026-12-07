@@ -608,13 +608,13 @@ export async function pruneInvoices(seenIds: number[], since: string): Promise<{
   const [r] = await sql`
     SELECT count(*)::int AS total,
            count(*) FILTER (WHERE NOT (accurate_id = ANY(${seenIds}::bigint[])))::int AS hilang
-    FROM accurate_purchase_invoice WHERE trans_date >= ${since}::date
+    FROM accurate_purchase_invoice_semua WHERE trans_date >= ${since}::date
   `;
   const total = Number(r?.total ?? 0);
   const hilang = Number(r?.hilang ?? 0);
   if (hilang === 0) return { pruned: 0, skipped: false };
   if (total > 0 && (hilang * 100) / total > PRUNE_MAKS_PERSEN) return { pruned: 0, skipped: true };
-  await sql`DELETE FROM accurate_purchase_invoice WHERE trans_date >= ${since}::date AND NOT (accurate_id = ANY(${seenIds}::bigint[]))`;
+  await sql`DELETE FROM accurate_purchase_invoice_semua WHERE trans_date >= ${since}::date AND NOT (accurate_id = ANY(${seenIds}::bigint[]))`;
   return { pruned: hilang, skipped: false };
 }
 
@@ -622,7 +622,7 @@ export async function upsertAccurateInvoices(rows: AccurateInvoiceHeader[]): Pro
   const sql = db();
   for (const r of rows) {
     await sql`
-      INSERT INTO accurate_purchase_invoice (
+      INSERT INTO accurate_purchase_invoice_semua (
         accurate_id, number, bill_number, vendor_id, vendor_name, trans_date, due_date, status_name,
         approval_status, total_amount, description, accurate_last_update, opt_lock, synced_at
       )
@@ -651,7 +651,7 @@ export async function pendingInvoiceDetails(limit: number): Promise<{ accurate_i
   const sql = db();
   const rows = await sql`
     SELECT accurate_id, accurate_last_update::text AS last_update, opt_lock
-    FROM accurate_purchase_invoice WHERE ${sql.unsafe(PENDING_WHERE)}
+    FROM accurate_purchase_invoice_semua WHERE ${sql.unsafe(PENDING_WHERE)}
     ORDER BY trans_date DESC LIMIT ${limit}
   `;
   return rows.map((r) => ({ accurate_id: Number(r.accurate_id), last_update: (r.last_update as string | null) ?? null, opt_lock: r.opt_lock != null ? Number(r.opt_lock) : null }));
@@ -659,7 +659,7 @@ export async function pendingInvoiceDetails(limit: number): Promise<{ accurate_i
 
 export async function countPendingInvoiceDetails(): Promise<number> {
   const sql = db();
-  const [r] = await sql`SELECT count(*)::int AS n FROM accurate_purchase_invoice WHERE ${sql.unsafe(PENDING_WHERE)}`;
+  const [r] = await sql`SELECT count(*)::int AS n FROM accurate_purchase_invoice_semua WHERE ${sql.unsafe(PENDING_WHERE)}`;
   return Number(r?.n ?? 0);
 }
 
@@ -670,12 +670,12 @@ export async function replaceInvoiceLines(
   return sql.begin(async (tx) => {
     const ids = lines.map((l) => l.accurate_detail_id);
     await tx`
-      DELETE FROM accurate_purchase_invoice_line
+      DELETE FROM accurate_purchase_invoice_line_semua
       WHERE invoice_id = ${invoiceId} AND NOT (accurate_detail_id = ANY(${ids}::bigint[]))
     `;
     for (const l of lines) {
       await tx`
-        INSERT INTO accurate_purchase_invoice_line (
+        INSERT INTO accurate_purchase_invoice_line_semua (
           accurate_detail_id, invoice_id, item_no, item_desc, qty, return_qty, unit_name, unit_ratio, unit_price,
           disc_raw, disc_amount, total_price, accurate_po_id, accurate_po_detail_id, po_number,
           accurate_receive_id, accurate_receive_detail_id, receive_number
@@ -697,7 +697,7 @@ export async function replaceInvoiceLines(
       `;
     }
     await tx`
-      UPDATE accurate_purchase_invoice SET items_last_update = ${lastUpdate}, items_opt_lock = ${optLock}
+      UPDATE accurate_purchase_invoice_semua SET items_last_update = ${lastUpdate}, items_opt_lock = ${optLock}
       WHERE accurate_id = ${invoiceId}
     `;
     return lines.length;
