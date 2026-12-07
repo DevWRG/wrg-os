@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// Cek sinkron faktur penjualan: Accurate (sumber) vs mirror accurate_invoice. READ-ONLY.
+// Cek sinkron faktur penjualan: Accurate (sumber) vs mirror accurate_invoice_semua. READ-ONLY.
+// Mirror dibandingkan lewat tabel *_semua (migrasi 344): faktur fiktif ADA di mirror tapi sengaja
+// dikeluarkan dari dashboard — dilaporkan terpisah, bukan dihitung "hilang".
 //
 // Kenapa ada: komplain "revenue bukan segitu". Skrip ini menjawab dengan fakta, bukan dugaan:
 //   1. faktur yang ADA di Accurate tapi TIDAK ada di mirror  → revenue WRG-OS kekecilan
@@ -91,8 +93,8 @@ const sql = postgres(process.env.DATABASE_URL, { max: 2, idle_timeout: 5 });
 try {
   const mir = await sql`
     SELECT id::text, number, tanggal::text AS tanggal, total::float8 AS total,
-           COALESCE(tax_amount,0)::float8 AS tax, last_synced_at
-      FROM accurate_invoice WHERE tanggal BETWEEN ${DARI} AND ${SAMPAI}`;
+           COALESCE(tax_amount,0)::float8 AS tax, last_synced_at, fiktif
+      FROM accurate_invoice_semua WHERE tanggal BETWEEN ${DARI} AND ${SAMPAI}`;
   const state = await sql`
     SELECT entity, last_synced_at, last_run_ok FROM accurate_sync_state
      WHERE entity ILIKE '%invoice%' ORDER BY last_synced_at DESC NULLS LAST`;
@@ -113,15 +115,17 @@ try {
 
   console.log("\n== Per bulan (total = termasuk PPN, karena list.do tidak membawa PPN)");
   const bln = [...new Set([...acc.rows.map((r) => bulan(r._tgl)), ...mir.map((r) => bulan(r.tanggal))])].sort();
-  console.log("   bulan    | faktur Acc | faktur WRG | total Accurate      | total WRG-OS        | selisih");
+  console.log("   bulan    | faktur Acc | faktur WRG | total Accurate      | total WRG-OS        | selisih             | fiktif (keluar dashboard)");
   for (const b of bln) {
     const a = acc.rows.filter((r) => bulan(r._tgl) === b);
     const m = mir.filter((r) => bulan(r.tanggal) === b);
     const ta = a.reduce((s, r) => s + Number(r.totalAmount ?? 0), 0);
     const tw = m.reduce((s, r) => s + r.total, 0);
-    console.log(`   ${b}  | ${String(a.length).padStart(10)} | ${String(m.length).padStart(10)} | ${(totalTerbaca ? rp(ta) : "n/a").padStart(19)} | ${rp(tw).padStart(19)} | ${totalTerbaca ? rp(tw - ta) : "n/a"}`);
+    const tf = m.filter((r) => r.fiktif).reduce((s, r) => s + r.total, 0);
+    console.log(`   ${b}  | ${String(a.length).padStart(10)} | ${String(m.length).padStart(10)} | ${(totalTerbaca ? rp(ta) : "n/a").padStart(19)} | ${rp(tw).padStart(19)} | ${(totalTerbaca ? rp(tw - ta) : "n/a").padStart(19)} | ${rp(tf)}`);
   }
   if (!totalTerbaca) console.log("   ⚠️  list.do tidak mengembalikan totalAmount — hanya jumlah faktur yang dibandingkan.");
+  console.log("   Total WRG-OS = isi mirror termasuk fiktif. Angka dashboard = total WRG-OS − fiktif.");
 
   const daftar = (judul, arr, fmt) => {
     console.log(`\n== ${judul}: ${arr.length}`);
@@ -135,6 +139,11 @@ try {
   daftar("Total beda (diedit di Accurate sesudah tersinkron)", beda,
     (m) => `${m.tanggal}  ${m.number ?? "?"}  WRG ${rp(m.total)} vs Accurate ${rp(Number(accById.get(m.id).totalAmount))}`);
 
+  const fiktif = mir.filter((r) => r.fiktif);
+  daftar("Faktur fiktif (ada di Accurate & mirror, SENGAJA dikeluarkan dari dashboard — bukan selisih)", fiktif,
+    (r) => `${r.tanggal}  ${r.number ?? "?"}  id=${r.id}  ${rp(r.total)}`);
+
+  const sFiktif = fiktif.reduce((s, r) => s + r.total, 0);
   const sHilang = hilangDiMirror.reduce((s, r) => s + Number(r.totalAmount ?? 0), 0);
   const sLebih = lebihDiMirror.reduce((s, r) => s + r.total, 0);
   const sBeda = beda.reduce((s, m) => s + (m.total - Number(accById.get(m.id).totalAmount)), 0);
@@ -153,6 +162,7 @@ try {
   console.log(`   faktur hilang di WRG-OS : ${hilangDiMirror.length} (${rp(sHilang)})`);
   console.log(`   faktur hantu di WRG-OS  : ${lebihDiMirror.length} (${rp(sLebih)})`);
   console.log(`   faktur beda nilai       : ${beda.length} (WRG − Accurate = ${rp(sBeda)})`);
+  console.log(`   faktur fiktif           : ${fiktif.length} (${rp(sFiktif)}) — dashboard lebih kecil dari Accurate sebesar ini, disengaja`);
   const sinkron = hilangDiMirror.length === 0 && lebihDiMirror.length === 0 && beda.length === 0;
   console.log(sinkron ? "   ✓ mirror faktur SINKRON dengan Accurate untuk periode ini" : "   ✗ mirror faktur TIDAK sinkron");
   process.exitCode = sinkron ? 0 : 1;
