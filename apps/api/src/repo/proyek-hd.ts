@@ -370,6 +370,8 @@ export async function ringkasan() {
            COALESCE(sum(unit_terinstal - unit_running), 0)::int AS idle,
            COALESCE(sum(GREATEST(unit_kso - unit_terinstal, 0)), 0)::int AS kurang,
            COALESCE(sum(GREATEST(unit_kso - unit_terinstal, 0) * COALESCE(harga_unit, 0)), 0)::float8 AS dana,
+           COALESCE(sum(unit_kso * COALESCE(harga_unit, 0)), 0)::float8 AS nilai,
+           count(*) FILTER (WHERE status_rag = 'Merah')::int AS merah,
            COALESCE(sum(COALESCE(target_tindakan_bln, 0)), 0)::int AS target_tindakan
       FROM hd_proyek WHERE dihapus_at IS NULL`;
   const per = await sql`SELECT tahap_kode, count(*)::int AS n FROM hd_proyek WHERE dihapus_at IS NULL GROUP BY tahap_kode`;
@@ -378,7 +380,7 @@ export async function ringkasan() {
   return {
     kpi: {
       proyek: Number(k.proyek), kso: Number(k.kso), terinstal: Number(k.terinstal), running: Number(k.running),
-      idle: Number(k.idle), kurang: Number(k.kurang), dana: Number(k.dana),
+      idle: Number(k.idle), kurang: Number(k.kurang), dana: Number(k.dana), nilai: Number(k.nilai), merah: Number(k.merah),
       rasio: Number(k.idle) > 0 ? Number(k.running) / Number(k.idle) : null,
       target_rasio: params.target_rasio_running_idle,
       omset: params.tarif_per_tindakan === null ? null : Number(k.target_tindakan) * params.tarif_per_tindakan,
