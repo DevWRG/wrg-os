@@ -18,7 +18,7 @@ export interface Proyek {
 export interface Ringkasan {
   kpi: {
     proyek: number; kso: number; terinstal: number; running: number; idle: number; kurang: number;
-    dana: number; rasio: number | null; target_rasio: number | null; omset: number | null;
+    dana: number; nilai: number; merah: number; rasio: number | null; target_rasio: number | null; omset: number | null;
   };
   tahap: { kode: string; nama: string; posisi: number; jumlah: number }[];
 }
