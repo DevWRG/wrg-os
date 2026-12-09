@@ -121,24 +121,17 @@ jobs:
           exit $gagal
 
   ai-check:
-    name: services/ai import + unit test (py${{ matrix.python }})
-    # Masa transisi upgrade interpreter (docs/runbook-upgrade-python-ai.md):
-    # dev sudah 3.12, prod masih .venv Python 3.9.6 sampai cutover Tahap 1b.
-    # Selama itu KEDUA versi diuji: 3.9 menjaga agar tak ada paket yang hanya
-    # terpasang di >=3.10 lolos ke prod (pelajaran #952, uvicorn>=0.52.3);
-    # 3.12 memastikan target baru tetap hijau. Setelah prod 3.12 stabil, hapus
-    # "3.9" dari matrix dan kembalikan runs-on ke ubuntu-latest.
-    # Dikunci ke 24.04: ubuntu-latest (26.04) tak lagi menyediakan Python 3.9.
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.9", "3.12"]
+    name: services/ai import + unit test
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python }}
+          # SAMA dengan runtime produksi: .venv Python 3.12 (Homebrew) sejak
+          # 4 Des 2026 (docs/runbook-upgrade-python-ai.md). Kalau interpreter
+          # produksi berubah, angka di sini ikut berubah — CI yang lebih baru
+          # dari prod pernah meloloskan paket yang tak bisa dipasang (#952).
+          python-version: "3.12"
       - run: pip install -r services/ai/requirements.txt
       - name: Import FastAPI app
         working-directory: services/ai
