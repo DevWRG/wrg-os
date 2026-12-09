@@ -1079,3 +1079,33 @@ def kso_ocr_cprr(req: KsoOcrCprrRequest) -> KsoOcrCprrResponse:
         isian=isian,
         peringatan=res["peringatan"],
     )
+
+
+# === PM & Kalibrasi: baca PDF sertifikat maintenance/kalibrasi (issue #2566) ===
+from .kalibrasi import GalatKalibrasi, teks_pdf, urai_sertifikat  # noqa: E402
+from .schemas import (  # noqa: E402
+    KalibrasiSertifikatIsian,
+    KalibrasiSertifikatRequest,
+    KalibrasiSertifikatResponse,
+)
+
+
+@app.post("/kalibrasi/sertifikat", response_model=KalibrasiSertifikatResponse)
+def kalibrasi_sertifikat(req: KalibrasiSertifikatRequest) -> KalibrasiSertifikatResponse:
+    """Baca lapisan teks PDF sertifikat (pypdf) lalu kenali isian dari bentuknya
+    (app/kalibrasi.py). Deterministik, TANPA LLM. Selalu 200; kegagalan lewat
+    `galat`: dry-run · pdf-rusak · tanpa-teks (hasil scan) · pypdf-tidak-tersedia.
+    ok=True bila teks ada dan minimal satu kandidat SN ditemukan."""
+    if req.dry_run:
+        return KalibrasiSertifikatResponse(galat="dry-run")
+    try:
+        pdf_bytes = base64.b64decode(req.pdf_base64, validate=False)
+        teks = teks_pdf(pdf_bytes)
+    except GalatKalibrasi as e:
+        return KalibrasiSertifikatResponse(galat=e.kode)
+    except Exception:  # noqa: BLE001 — endpoint tetap 200
+        return KalibrasiSertifikatResponse(galat="pdf-rusak")
+    if not teks.strip():
+        return KalibrasiSertifikatResponse(galat="tanpa-teks")
+    isian = KalibrasiSertifikatIsian(**urai_sertifikat(teks))
+    return KalibrasiSertifikatResponse(ok=bool(isian.sn_kandidat), teks=teks, isian=isian)
