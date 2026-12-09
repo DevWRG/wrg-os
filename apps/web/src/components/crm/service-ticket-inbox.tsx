@@ -80,23 +80,33 @@ export function ServiceTicketInbox() {
   const [error, setError] = useState<string | null>(null);
   const [pilih, setPilih] = useState<PesanMasuk | null>(null);
 
-  const muat = useCallback(async () => {
-    setError(null);
-    try {
-      const r = await fetch("/api/service-tickets/pesan-masuk", { cache: "no-store" });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error ?? "gagal memuat pesan");
-      setPesan(d.pesan ?? []);
-      setGrup(d.grup ?? []);
-    } catch (e) {
-      setError(String(e instanceof Error ? e.message : e));
-      setPesan([]);
-    }
-  }, []);
+  // Muat ulang = naikkan versi (fetch di efek, setState hanya di callback).
+  const [versi, setVersi] = useState(0);
+  const muat = useCallback(() => setVersi((v) => v + 1), []);
 
   useEffect(() => {
-    void muat();
-  }, [muat]);
+    let batal = false;
+    fetch("/api/service-tickets/pesan-masuk", { cache: "no-store" })
+      .then(async (r) => {
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error ?? "gagal memuat pesan");
+        return d as { pesan?: PesanMasuk[]; grup?: GrupSumber[] };
+      })
+      .then((d) => {
+        if (batal) return;
+        setError(null);
+        setPesan(d.pesan ?? []);
+        setGrup(d.grup ?? []);
+      })
+      .catch((e) => {
+        if (batal) return;
+        setError(String(e instanceof Error ? e.message : e));
+        setPesan([]);
+      });
+    return () => {
+      batal = true;
+    };
+  }, [versi]);
 
   function abaikan(p: PesanMasuk) {
     confirm(
@@ -161,7 +171,7 @@ export function ServiceTicketInbox() {
 
   return (
     <div className="grid gap-4">
-      <GrupSumberCard grup={grup} onChange={() => void muat()} />
+      <GrupSumberCard grup={grup} onChange={muat} />
       <Card>
         <CardHeader>
           <CardTitle>Pesan masuk (14 hari terakhir)</CardTitle>
@@ -184,6 +194,7 @@ export function ServiceTicketInbox() {
         </CardContent>
       </Card>
       <JadikanTicketDialog
+        key={pilih?.wa_message_id ?? "kosong"}
         pesan={pilih}
         onClose={() => setPilih(null)}
         onDone={(id) => {
@@ -279,21 +290,13 @@ function JadikanTicketDialog({
 }) {
   const open = pesan != null;
   const teknisi = useTeknisiAktif(open);
-  const [teks, setTeks] = useState("");
+  // Isian di-reset lewat `key` (dipasang induk per pesan), bukan efek.
+  const [teks, setTeks] = useState(pesan?.body ?? "");
   const [severity, setSeverity] = useState("sedang");
   const [customer, setCustomer] = useState<CatalogChoice | null>(null);
   const [teknisiId, setTeknisiId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!pesan) return;
-    setTeks(pesan.body ?? "");
-    setSeverity("sedang");
-    setCustomer(null);
-    setTeknisiId("");
-    setError(null);
-  }, [pesan]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
