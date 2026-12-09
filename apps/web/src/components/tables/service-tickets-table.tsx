@@ -53,7 +53,7 @@ export function ServiceTicketsTable({ tickets }: { tickets: ServiceTicket[] }) {
       id: "teknisi",
       header: "Teknisi",
       accessor: (t) => t.assigned_teknisi_name ?? "",
-      cell: (t) => (t.assigned_teknisi_name ? t.assigned_teknisi_name : t.needs_review ? <Badge variant="outline">Perlu review</Badge> : "—"),
+      cell: (t) => (t.assigned_teknisi_name ? t.assigned_teknisi_name : t.needs_review ? <Badge variant="outline">Belum di-assign</Badge> : "—"),
     },
     { id: "eta", header: "ETA", sortable: true, accessor: (t) => t.eta_at ?? "", cell: (t) => (t.eta_at ? <span className="whitespace-nowrap">{tgl(t.eta_at)}</span> : "—") },
     { id: "status", header: "Status", sortable: true, accessor: (t) => t.status, cell: (t) => <Badge variant={t.status === "resolved" ? "secondary" : "outline"}>{t.status}</Badge> },

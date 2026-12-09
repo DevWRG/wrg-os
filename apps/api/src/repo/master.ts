@@ -381,8 +381,7 @@ async function resolveSenderKetat(opts: {
       const al = await resolveAmByAlias(groupJid, pushname);
       if (al) return bolehLewat(al, "alias") ? { ...al, via: "alias" } : null;
     }
-    const grupKomplain = process.env.F26_COMPLAINT_GROUP_JID?.trim();
-    if (pushname && groupJid !== grupKomplain) {
+    if (pushname) {
       const c = await resolveAmByPushname(pushname);
       if (c) return bolehLewat(c, "pushname") ? { ...c, via: "pushname" } : null;
     }

@@ -137,18 +137,17 @@ export function AddInstallationSheet() {
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="iu-serial">
-                Serial number *{" "}
+                Serial number{" "}
                 <span className="text-muted-foreground text-xs">
                   {!alat
-                    ? "(pilih alat dulu)"
+                    ? "(boleh kosong dulu — wajib sebelum BAST)"
                     : saranSn.length
                       ? `(${saranSn.length} SN di Populasi Alat — pilih, atau ketik SN baru)`
-                      : "(belum ada SN alat ini di Populasi Alat — ketik SN)"}
+                      : "(belum ada SN alat ini di Populasi Alat — ketik SN, atau kosongkan dulu)"}
                 </span>
               </Label>
               <Input
                 id="iu-serial"
-                required
                 list="iu-serial-saran"
                 autoComplete="off"
                 placeholder={saranSn.length ? "ketik untuk mencari SN…" : undefined}

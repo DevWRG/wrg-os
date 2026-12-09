@@ -1,15 +1,16 @@
 import { db } from "../db.js";
-import { callAi, aiDryRun } from "../ai.js";
 import { sendViaWaGateway } from "../wasend.js";
+import { listWaGroups } from "./wagroup.js";
 
 // postgres.js parse kolom timestamptz jadi objek Date — String(dateObj) hasilnya
 // verbose ("Wed Aug 05 2026 …"), bukan ISO. new Date(x).toISOString() aman
 // dipanggil baik x sudah Date maupun masih string dari driver.
 const toIsoTs = (x: unknown): string => new Date(x as string | Date).toISOString();
 
-// F26 — Service Ticket Triage (AFTERSALES). LLM classify komplain customer
-// (severity + wilayah) → auto-assign teknisi (wilayah match, least-loaded) →
-// ETA. service_ticket TIDAK FK ke installation_unit (F22) — lihat
+// F26 — Service Ticket (AFTERSALES). Sejak 9 Des 2026 (issue #2566) tiket dibuat
+// & ditugaskan MANUAL: tanpa triage LLM dan tanpa auto-assign. Sumbernya pesan
+// WA grup customer + grup tambahan (kotak masuk, lihat listPesanMasuk) atau form
+// web. Severity dipilih admin; ETA tetap dihitung dari severity. service_ticket TIDAK FK ke installation_unit (F22) — lihat
 // 135_service_ticket_triage.sql.
 //
 // Roster teknisi: SEBELUMNYA `teknisi_roster` sendiri (read-only dari app,
@@ -52,28 +53,8 @@ export async function listTeknisi(aktifOnly = false): Promise<Teknisi[]> {
   return rows.map(mapTeknisi);
 }
 
-interface AssignedTeknisi {
-  id: string;
-  nama: string;
-  wa_number: string | null;
-  areaMatched: boolean; // false = wilayah diberikan tapi tak match siapa pun (fallback dipakai)
-}
-
-// Auto-assign: cari teknisi penanggung jawab WILAYAH dulu. Kunci wilayah sama
-// dengan F154 Jadwal Teknisi (`teknisi_wilayah`, diatur di menu itu):
-// upper(btrim(area_customer(customer))) kalau tiket tertaut customer, kalau
-// tidak pakai `area` (isian form / tebakan LLM) yang dinormalkan sama. Cocok
-// PERSIS, bukan ILIKE: area datang dari teks komplain/LLM, dan tanpa escape
-// '%'/'_' jadi wildcard — area "%" dulu "cocok" dgn wilayah siapa pun (uji E9).
-//
-// Kalau wilayah ada tapi TAK punya teknisi (atau wilayah kosong), FALLBACK ke
-// teknisi aktif mana pun yang paling sedikit beban — jangan pernah dibiarkan
-// unassigned kalau ada teknisi aktif tersedia. `areaMatched=false` menandai
-// fallback ini dipakai, dipakai caller utk set needs_review — beda dgn kondisi
-// "wilayah kosong dari awal" yang normal/aman.
-//
-// "load" cuma menghitung service_ticket open — TIDAK ikut beban F8
-// (install_schedule/maintenance_schedule).
+// Wilayah tiket = kunci teknisi_wilayah (F154): upper(btrim(area_customer))
+// kalau tiket tertaut customer, kalau tidak pakai isian form yang dinormalkan.
 export async function wilayahTiket(customerId: number | null, area: string | null): Promise<string | null> {
   const sql = db();
   if (customerId) {
@@ -82,48 +63,6 @@ export async function wilayahTiket(customerId: number | null, area: string | nul
   }
   const w = String(area ?? "").trim().replace(/\s+/g, " ").toUpperCase();
   return w || null;
-}
-
-async function assignTeknisi(wilayah: string | null): Promise<AssignedTeknisi | null> {
-  const sql = db();
-
-  if (wilayah) {
-    const matched = await sql`
-      SELECT tc.id, tc.nama, tc.wa_number,
-        (SELECT COUNT(*) FROM service_ticket st WHERE st.assigned_teknisi_id = tc.id AND st.status = 'open') AS load
-      FROM teknisi_wilayah tw
-      JOIN teknisi_capacity tc ON tc.am_id = tw.teknisi_id
-      WHERE tc.aktif = TRUE AND tw.wilayah = ${wilayah}
-      ORDER BY load ASC, tc.created_at ASC
-      LIMIT 1
-    `;
-    if (matched.length) {
-      return {
-        id: String(matched[0].id),
-        nama: String(matched[0].nama),
-        wa_number: matched[0].wa_number ? String(matched[0].wa_number) : null,
-        areaMatched: true,
-      };
-    }
-  }
-
-  // Fallback: wilayah kosong, ATAU wilayah ada tapi belum punya teknisi.
-  const rows = await sql`
-    SELECT tc.id, tc.nama, tc.wa_number,
-      (SELECT COUNT(*) FROM service_ticket st WHERE st.assigned_teknisi_id = tc.id AND st.status = 'open') AS load
-    FROM teknisi_capacity tc
-    WHERE tc.aktif = TRUE
-    ORDER BY load ASC, tc.created_at ASC
-    LIMIT 1
-  `;
-  return rows.length
-    ? {
-        id: String(rows[0].id),
-        nama: String(rows[0].nama),
-        wa_number: rows[0].wa_number ? String(rows[0].wa_number) : null,
-        areaMatched: !wilayah, // wilayah kosong dari awal → bukan mismatch, jangan flag review
-      }
-    : null;
 }
 
 // ETA per severity, jam configurable via env TICKET_ETA_HOURS_<SEVERITY> tanpa ubah kode.
@@ -150,7 +89,10 @@ export interface CreateTicketInput {
   // kecocokan customer sama sekali, dan itu bukan bug (lihat migrasi 163).
   customer_id?: number | string | null;
   customer_name?: string | null;
-  area?: string | null; // override manual (form) — kalau kosong, dipakai hasil LLM
+  area?: string | null; // override manual (form) — kalau kosong, ikut wilayah customer
+  severity?: string | null; // dipilih admin; kosong = sedang
+  teknisi_id?: string | null; // opsional: langsung ditugaskan saat dibuat
+  by?: string | null;
   source?: "manual" | "wa";
   group_jid?: string | null;
   wa_message_id?: string | null;
@@ -230,62 +172,165 @@ export async function createTicket(input: CreateTicketInput): Promise<TicketRow>
     customerName = String(cust.nama).trim() || null;
   }
 
-  // 1. Klasifikasi via services/ai (severity + area kalau input.area kosong)
-  const { status, data } = await callAi("/triage-ticket", { complaint_text: input.complaint_text, dry_run: aiDryRun() });
-  const llmFailed = status >= 400;
-  const severityUncertain = !llmFailed && Boolean(data.severity_uncertain);
-  const severity = llmFailed ? "sedang" : String(data.severity ?? "sedang");
-  // Wilayah tiket = kunci teknisi_wilayah (F154): dari customer kalau tertaut,
-  // kalau tidak dari isian form / tebakan LLM. Disimpan di kolom `area`.
-  const area = await wilayahTiket(customerId, input.area || (llmFailed ? null : ((data.area as string | null) ?? null)));
-  // Hasil terdegradasi kini ditolak callAi jadi 503, tapi `model` tetap ikut
-  // di payload-nya — dipakai agar kolom audit membedakan "services/ai mati"
-  // dari "LLM gagal, hasilnya template". Keduanya tetap masuk needs_review
-  // lewat llmFailed, jadi perilakunya tak berubah; yang dijaga jejaknya.
-  const modelUsed = llmFailed ? String(data.model ?? "error") : String(data.model ?? "");
-
-  // 2. Auto-assign teknisi (selalu dapat teknisi kalau ada yang aktif — lihat
-  // assignTeknisi: fallback ke least-loaded kalau wilayah tak punya teknisi).
-  const teknisi = await assignTeknisi(area);
-  const needsReview =
-    llmFailed || modelUsed === "dry-run-fallback" || severityUncertain || !teknisi || !teknisi.areaMatched;
+  const severity = isSeverity(input.severity) ? input.severity : "sedang";
+  const area = await wilayahTiket(customerId, input.area ?? null);
   const etaAt = new Date(Date.now() + etaHours(severity) * 3600 * 1000);
 
+  // needs_review = belum ada teknisi; dilepas oleh assignTicketManual.
   const rows = await sql`
     INSERT INTO service_ticket
       (source, customer_id, customer_name, group_jid, wa_message_id, complaint_text, area, severity,
-       eta_at, assigned_teknisi_id, assigned_teknisi_name, needs_review, model_used)
+       eta_at, needs_review, model_used)
     VALUES (
       ${input.source ?? "manual"}, ${customerId}, ${customerName}, ${input.group_jid ?? null},
       ${input.wa_message_id ?? null}, ${input.complaint_text}, ${area}, ${severity},
-      ${etaAt}, ${teknisi?.id ?? null}, ${teknisi?.nama ?? null}, ${needsReview}, ${modelUsed}
+      ${etaAt}, true, 'manual'
     )
     RETURNING *
   `;
   const ticket = mapTicket(rows[0]);
-
-  // 3. Notify teknisi via WA (kalau ketemu & punya nomor)
-  if (teknisi?.wa_number) {
-    const msg = [
-      `${SEVERITY_LABEL[severity] ?? severity} — Tiket servis baru`,
-      ticket.customer_name ? `Customer: ${ticket.customer_name}` : null,
-      `Komplain: ${ticket.complaint_text}`,
-      `ETA respon: ${formatEta(etaAt)}`,
-    ].filter(Boolean).join("\n");
-    await sendViaWaGateway(teknisi.wa_number, msg);
+  if (input.teknisi_id) {
+    const r = await assignTicketManual(ticket.id, input.teknisi_id, input.by ?? null);
+    if (r.ok) return r.ticket;
+    throw new Error(`tiket tersimpan, tapi penugasan gagal: ${r.error}`);
   }
-
-  // 4. Ack ke grup WA (kalau dari jalur WA & ada group_jid)
-  if (input.source === "wa" && input.group_jid) {
-    const ackMsg = [
-      `${SEVERITY_LABEL[severity] ?? severity} — komplain diterima ✅`,
-      `Teknisi: ${teknisi?.nama ?? "menunggu ditugaskan admin"}`,
-      `Estimasi respon: ${formatEta(etaAt)}`,
-    ].join("\n");
-    await sendViaWaGateway(input.group_jid, ackMsg);
-  }
-
   return ticket;
+}
+
+export const SEVERITIES = ["rendah", "sedang", "tinggi", "kritis"] as const;
+const isSeverity = (v: unknown): v is (typeof SEVERITIES)[number] =>
+  typeof v === "string" && (SEVERITIES as readonly string[]).includes(v);
+
+// ── Kotak masuk: pesan WA grup customer + grup tambahan yang belum jadi tiket ──
+
+export interface GrupSumber {
+  group_jid: string;
+  group_name: string;
+  /** customer = otomatis dari kategori grup; tambahan = dipilih di menu ini. */
+  asal: "customer" | "tambahan";
+}
+
+export async function listGrupSumber(): Promise<{ sumber: GrupSumber[]; kandidat: { group_jid: string; group_name: string }[] }> {
+  const sql = db();
+  const [grup, tambahan] = await Promise.all([
+    listWaGroups(),
+    sql<{ group_jid: string }[]>`SELECT group_jid FROM service_ticket_grup_tambahan`,
+  ]);
+  const setTambahan = new Set(tambahan.map((t) => t.group_jid));
+  const nyata = grup.filter((g) => !g.pending && g.group_jid);
+  const sumber: GrupSumber[] = [];
+  for (const g of nyata) {
+    if (g.category === "customer") sumber.push({ group_jid: g.group_jid, group_name: g.group_name, asal: "customer" });
+    else if (setTambahan.has(g.group_jid)) sumber.push({ group_jid: g.group_jid, group_name: g.group_name, asal: "tambahan" });
+  }
+  // JID tambahan yang belum pernah terlihat bot tetap ditampilkan (nama = JID).
+  for (const jid of setTambahan) {
+    if (!sumber.some((x) => x.group_jid === jid)) sumber.push({ group_jid: jid, group_name: jid, asal: "tambahan" });
+  }
+  const kandidat = nyata
+    .filter((g) => g.category !== "customer" && !setTambahan.has(g.group_jid))
+    .map((g) => ({ group_jid: g.group_jid, group_name: g.group_name }));
+  return { sumber, kandidat };
+}
+
+export async function tambahGrupSumber(groupJid: string, by: string | null): Promise<{ ok: boolean; error?: string }> {
+  const jid = String(groupJid ?? "").trim();
+  if (!/^[0-9-]+@g\.us$/.test(jid)) return { ok: false, error: "group_jid tidak valid" };
+  await db()`INSERT INTO service_ticket_grup_tambahan (group_jid, added_by) VALUES (${jid}, ${by}) ON CONFLICT DO NOTHING`;
+  return { ok: true };
+}
+
+export async function hapusGrupSumber(groupJid: string): Promise<{ ok: boolean }> {
+  await db()`DELETE FROM service_ticket_grup_tambahan WHERE group_jid = ${groupJid}`;
+  return { ok: true };
+}
+
+export interface PesanMasuk {
+  wa_message_id: string;
+  group_jid: string;
+  group_name: string;
+  asal: "customer" | "tambahan";
+  sender_name: string | null;
+  body: string | null;
+  message_type: string | null;
+  ada_media: boolean;
+  received_at: string;
+}
+
+// Pesan N hari terakhir dari grup sumber yang belum jadi tiket & belum diabaikan.
+export async function listPesanMasuk(hari = 14): Promise<{ grup: GrupSumber[]; pesan: PesanMasuk[] }> {
+  const sql = db();
+  const { sumber } = await listGrupSumber();
+  if (sumber.length === 0) return { grup: sumber, pesan: [] };
+  const byJid = new Map(sumber.map((g) => [g.group_jid, g]));
+  const rows = await sql`
+    SELECT m.message_id, m.group_jid, m.sender_name, m.body, m.message_type,
+           (m.media_path IS NOT NULL) AS ada_media, m.received_at
+    FROM wa_message m
+    WHERE m.group_jid = ANY(${sumber.map((g) => g.group_jid)}::text[])
+      AND m.message_id IS NOT NULL
+      AND m.received_at > now() - make_interval(days => ${Math.max(1, Math.min(hari, 90))})
+      AND (btrim(COALESCE(m.body, '')) <> '' OR m.media_path IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM service_ticket t WHERE t.wa_message_id = m.message_id)
+      AND NOT EXISTS (SELECT 1 FROM service_ticket_pesan_abaikan a WHERE a.wa_message_id = m.message_id)
+    ORDER BY m.received_at DESC
+    LIMIT 500
+  `;
+  const pesan = rows.map((r) => {
+    const g = byJid.get(String(r.group_jid))!;
+    return {
+      wa_message_id: String(r.message_id),
+      group_jid: String(r.group_jid),
+      group_name: g.group_name,
+      asal: g.asal,
+      sender_name: r.sender_name ? String(r.sender_name) : null,
+      body: r.body ? String(r.body) : null,
+      message_type: r.message_type ? String(r.message_type) : null,
+      ada_media: Boolean(r.ada_media),
+      received_at: toIsoTs(r.received_at),
+    };
+  });
+  return { grup: sumber, pesan };
+}
+
+export async function abaikanPesan(waMessageId: string, by: string | null): Promise<{ ok: boolean }> {
+  await db()`INSERT INTO service_ticket_pesan_abaikan (wa_message_id, by_user) VALUES (${waMessageId}, ${by}) ON CONFLICT DO NOTHING`;
+  return { ok: true };
+}
+
+// Jadikan tiket dari pesan kotak masuk. Pesan harus dari grup sumber; teks
+// komplain boleh disunting admin (default = isi pesan).
+export async function ticketDariPesan(input: {
+  wa_message_id: string;
+  complaint_text?: string | null;
+  customer_id?: number | string | null;
+  severity?: string | null;
+  teknisi_id?: string | null;
+  by?: string | null;
+}): Promise<TicketRow> {
+  const sql = db();
+  const [m] = await sql`
+    SELECT message_id, group_jid, sender_name, body FROM wa_message
+    WHERE message_id = ${input.wa_message_id} ORDER BY received_at DESC LIMIT 1
+  `;
+  if (!m) throw new Error("pesan WA tidak ditemukan");
+  const { sumber } = await listGrupSumber();
+  const grup = sumber.find((g) => g.group_jid === m.group_jid);
+  if (!grup) throw new Error("pesan bukan dari grup sumber Service Ticket");
+  const teks = String(input.complaint_text ?? "").trim() || String(m.body ?? "").trim();
+  if (!teks) throw new Error("teks komplain wajib diisi (pesan ini tanpa teks)");
+  return createTicket({
+    source: "wa",
+    complaint_text: teks,
+    customer_id: input.customer_id ?? null,
+    // Tanpa customer terpilih, nama = nama grup (pengirim bisa staf/sales, bukan customer).
+    customer_name: grup.group_name,
+    group_jid: String(m.group_jid),
+    wa_message_id: String(m.message_id),
+    severity: input.severity,
+    teknisi_id: input.teknisi_id,
+    by: input.by,
+  });
 }
 
 export async function listTickets(status?: string): Promise<TicketRow[]> {
@@ -354,16 +399,4 @@ export async function assignTicketManual(
     await sendViaWaGateway(String(tk.wa_number), msg);
   }
   return { ok: true, ticket };
-}
-
-// Dipanggil dari inbound.ts — cek apakah pengirim (by pushname) adalah teknisi
-// terdaftar (best-effort, sender_name di grup WA tidak reliable — lihat plan).
-export async function isKnownTeknisiSender(senderName: string | null): Promise<boolean> {
-  if (!senderName?.trim()) return false;
-  const sql = db();
-  // Nama PERSIS (dinormalisasi), bukan potongan: dulu customer bernama "Joko"
-  // dianggap obrolan "Teknisi Joko" dan komplainnya dibuang (uji dev 11 Okt).
-  const nama = senderName.trim().replace(/\s+/g, " ").toLowerCase();
-  const rows = await sql`SELECT 1 FROM teknisi_capacity WHERE aktif = TRUE AND lower(regexp_replace(btrim(nama), '[[:space:]]+', ' ', 'g')) = ${nama} LIMIT 1`;
-  return rows.length > 0;
 }

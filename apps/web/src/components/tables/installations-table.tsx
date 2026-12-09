@@ -9,6 +9,7 @@ import { InstallationRowActions } from "@/components/crm/installation-row-action
 export interface InstallationUnit {
   id: string;
   alat_name: string;
+  product_id?: number | null;
   serial_number: string | null;
   customer_name: string;
   /** null = customer baru yang belum ada di Accurate. */
@@ -61,8 +62,10 @@ export function InstallationsTable({ units }: { units: InstallationUnit[] }) {
       cell: (u) => (
         <div className="max-w-[16rem]">
           <div className="truncate font-medium" title={u.alat_name}>{u.alat_name}</div>
-          {u.serial_number && (
+          {u.serial_number ? (
             <div className="text-muted-foreground truncate text-xs" title={`SN: ${u.serial_number}`}>SN: {u.serial_number}</div>
+          ) : (
+            <div className="text-xs text-amber-700">SN belum diisi</div>
           )}
         </div>
       ),
