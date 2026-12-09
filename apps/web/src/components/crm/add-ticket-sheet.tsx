@@ -9,6 +9,8 @@ import { CatalogPicker, type CatalogChoice } from "@/components/crm/catalog-pick
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Combobox } from "@/components/ui/combobox";
+import { SEVERITY_OPTIONS, useTeknisiAktif } from "@/components/crm/service-ticket-inbox";
 import {
   Sheet,
   SheetClose,
@@ -20,7 +22,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 
-const blank = () => ({ complaint_text: "", area: "" });
+const blank = () => ({ complaint_text: "", area: "", severity: "sedang", teknisi_id: "" });
 
 // Customer dipilih dari katalog Accurate, TAPI tetap OPSIONAL — bukan
 // kelonggaran, memang desainnya: tiket juga masuk dari WA tanpa kecocokan
@@ -34,6 +36,7 @@ export function AddTicketSheet() {
   const [error, setError] = useState<string | null>(null);
   const [f, setF] = useState(blank());
   const [customer, setCustomer] = useState<CatalogChoice | null>(null);
+  const teknisi = useTeknisiAktif(open);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -47,6 +50,8 @@ export function AddTicketSheet() {
           complaint_text: f.complaint_text.trim(),
           customer_id: customer ? customer.id : undefined,
           area: f.area.trim() || undefined,
+          severity: f.severity,
+          teknisi_id: f.teknisi_id || undefined,
         }),
       });
       const data = await res.json();
@@ -70,7 +75,7 @@ export function AddTicketSheet() {
       <SheetContent side="right" className="w-full sm:max-w-md">
         <SheetHeader>
           <SheetTitle>Tambah service ticket</SheetTitle>
-          <SheetDescription>Simulasi komplain customer — severity & assign teknisi dihitung otomatis via LLM.</SheetDescription>
+          <SheetDescription>Komplain lewat telepon/japri. Severity & teknisi dipilih manual; teknisi boleh di-assign nanti.</SheetDescription>
         </SheetHeader>
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
           <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4">
@@ -101,7 +106,22 @@ export function AddTicketSheet() {
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="st-area">Area/kota (opsional)</Label>
-              <Input id="st-area" value={f.area} onChange={(e) => setF((p) => ({ ...p, area: e.target.value }))} placeholder="kosongkan biar LLM yang deteksi dari teks komplain" />
+              <Input id="st-area" value={f.area} onChange={(e) => setF((p) => ({ ...p, area: e.target.value }))} placeholder="kosongkan kalau customer dipilih (ikut wilayah customer)" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="st-sev">Severity</Label>
+              <Combobox id="st-sev" value={f.severity} onChange={(v) => setF((p) => ({ ...p, severity: v || "sedang" }))} options={SEVERITY_OPTIONS} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="st-tek">Teknisi (opsional)</Label>
+              <Combobox
+                id="st-tek"
+                value={f.teknisi_id}
+                onChange={(v) => setF((p) => ({ ...p, teknisi_id: v }))}
+                options={teknisi.map((t) => ({ value: t.id, label: t.nama }))}
+                emptyOption="— assign nanti —"
+                placeholder="pilih teknisi…"
+              />
             </div>
             {error && <p className="text-destructive text-sm">{error}</p>}
           </div>

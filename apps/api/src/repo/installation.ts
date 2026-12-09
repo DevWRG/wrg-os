@@ -1,3 +1,5 @@
+import type { TransactionSql } from "postgres";
+
 import { db } from "../db.js";
 import { isKodeAlat, KODE_ALAT_PREFIX } from "./accurateMirror.js";
 import { cariDoAccurateSegar } from "./shipment-tracking.js";
@@ -166,6 +168,39 @@ export async function saranSnInstalasi(productId: number): Promise<{ item_no: st
   return { item_no: no, saran: rows.map((r) => ({ ...r, sn: String(r.sn) })) };
 }
 
+// serial_number instrumen fisik semestinya unik (dicatat sejak QA 09-02
+// sbg observasi, terbukti reproducible lewat curl 09-04) — dicek di sini
+// (case-insensitive, kosong/NULL dilewati) supaya 2 unit tak pernah
+// menunjuk alat fisik yang sama. Bukan constraint DB: SN boleh kosong saat unit
+// dibuat (alat belum datang dari gudang) dan baru wajib sebelum BAST.
+//
+// Kolomnya `text` tak berbatas — serial number instrumen fisik realistisnya
+// tak pernah lebih dari 100 karakter; tanpa batas, input anomali (uji QA
+// 2026-09-07) merusak tata letak tabel.
+function cekSerial(serial: string | undefined): { ok: true } | { ok: false; error: string } {
+  if (serial && serial.length > 100) return { ok: false, error: "serial_number maksimal 100 karakter" };
+  return { ok: true };
+}
+
+// Cek duplikat dalam transaksi yang dikunci per SN (advisory lock). Tanpa kunci,
+// create paralel dengan SN sama lolos semua: masing-masing mengecek sebelum yang
+// lain sempat INSERT (uji dev 12 Okt 2026: 5 paralel → 3 baris). Pembandingnya
+// `lower(btrim())` dan BUKAN ILIKE: ILIKE membaca `_` dan `%` di SN sebagai
+// wildcard, jadi "UJI_AS-012" dianggap sama dengan "UJIXAS-012".
+async function kunciDanCariSnKembar(tx: TransactionSql<Record<string, unknown>>, serial: string, kecualiId: string | null): Promise<string | null> {
+  await tx`SELECT pg_advisory_xact_lock(hashtext(${`installation_unit.sn:${serial.toLowerCase()}`}))`;
+  const [dupe] = await tx`
+    SELECT id, alat_name FROM installation_unit
+    WHERE lower(btrim(serial_number)) = ${serial.toLowerCase()}
+      AND (${kecualiId}::uuid IS NULL OR id <> ${kecualiId}::uuid)
+    LIMIT 1
+  `;
+  return dupe ? String(dupe.alat_name) : null;
+}
+
+const pesanSnKembar = (serial: string, alat: string) =>
+  `serial_number "${serial}" sudah dipakai unit lain (${alat}) — instrumen fisik seharusnya unik`;
+
 export async function createInstallation(input: InstallationInput): Promise<CreateInstallationResult> {
   const sql = db();
 
@@ -221,34 +256,13 @@ export async function createInstallation(input: InstallationInput): Promise<Crea
   const areaCust = cust?.area ? String(cust.area).trim().toUpperCase() : null;
   const cabang = cabangIn ?? (areaCust && cabangList.includes(areaCust) ? areaCust : null);
 
-  // serial_number instrumen fisik semestinya unik (dicatat sejak QA 09-02
-  // sbg observasi, terbukti reproducible lewat curl 09-04) — dicek di sini
-  // (case-insensitive, kosong/NULL dilewati) supaya 2 unit tak pernah
-  // menunjuk alat fisik yang sama. Bukan constraint DB: field ini opsional
-  // & histori lama mungkin sudah punya baris kosong berulang.
   const serial = input.serial_number?.trim();
-  // Kolomnya `text` tak berbatas — serial number instrumen fisik realistisnya
-  // tak pernah lebih dari 100 karakter; tanpa batas, input anomali (uji QA
-  // 2026-09-07) merusak tata letak tabel (SN memaksa horizontal-scroll,
-  // baris lain ikut ter-geser). UI sudah di-truncate juga, tapi akar
-  // masalahnya di sini — jangan biarkan data seburuk itu tersimpan.
-  if (serial && serial.length > 100) {
-    return { ok: false, error: "serial_number maksimal 100 karakter" };
-  }
-  // Cek duplikat + INSERT dalam SATU transaksi yang dikunci per SN (advisory
-  // lock). Tanpa kunci, create paralel dengan SN sama lolos semua: masing-masing
-  // mengecek sebelum yang lain sempat INSERT (uji dev 12 Okt 2026: 5 paralel →
-  // 3 baris). Pembandingnya `lower(btrim())` dan BUKAN ILIKE: ILIKE membaca `_`
-  // dan `%` di SN sebagai wildcard, jadi "UJI_AS-012" dianggap sama dengan
-  // "UJIXAS-012" dan unit sah ditolak sebagai duplikat.
+  const cek = cekSerial(serial);
+  if (!cek.ok) return cek;
   const rows = await sql.begin(async (tx) => {
     if (serial) {
-      await tx`SELECT pg_advisory_xact_lock(hashtext(${`installation_unit.sn:${serial.toLowerCase()}`}))`;
-      const [dupe] = await tx`
-        SELECT id, alat_name FROM installation_unit
-        WHERE lower(btrim(serial_number)) = ${serial.toLowerCase()} LIMIT 1
-      `;
-      if (dupe) return { dupe: String(dupe.alat_name) };
+      const dupe = await kunciDanCariSnKembar(tx, serial, null);
+      if (dupe) return { dupe };
     }
     return tx`
       INSERT INTO installation_unit
@@ -259,12 +273,7 @@ export async function createInstallation(input: InstallationInput): Promise<Crea
       RETURNING *
     `;
   });
-  if ("dupe" in rows) {
-    return {
-      ok: false,
-      error: `serial_number "${serial}" sudah dipakai unit lain (${rows.dupe}) — instrumen fisik seharusnya unik`,
-    };
-  }
+  if ("dupe" in rows) return { ok: false, error: pesanSnKembar(serial!, rows.dupe) };
   return { ok: true, row: mapRow(rows[0]) };
 }
 
@@ -318,6 +327,27 @@ function nomorDokumen(raw: string | null | undefined, label: string): { ok: true
   if (!v) return { ok: false, error: `${label} wajib diisi` };
   if (v.length > 100) return { ok: false, error: `${label} maksimal 100 karakter` };
   return { ok: true, v };
+}
+
+// SN diisi/diganti sesudah unit dibuat (alat baru keluar gudang). Terkunci
+// sesudah BAST: PM, Riwayat Alat & Jadwal Teknisi sudah berkunci SN itu.
+export async function setSerialNumber(id: string, raw: string): Promise<InstallationActionResult & { serial_number?: string }> {
+  const sql = db();
+  const serial = String(raw ?? "").trim();
+  if (!serial) return { ok: false, error: "Serial number wajib diisi" };
+  const cek = cekSerial(serial);
+  if (!cek.ok) return cek;
+  const r = await sql.begin(async (tx) => {
+    const [u] = await tx`SELECT id, bast_done FROM installation_unit WHERE id = ${id} FOR UPDATE`;
+    if (!u) return { error: "unit instalasi tidak ditemukan" };
+    if (u.bast_done) return { error: "SN tak bisa diubah sesudah BAST" };
+    const dupe = await kunciDanCariSnKembar(tx, serial, id);
+    if (dupe) return { error: pesanSnKembar(serial, dupe) };
+    await tx`UPDATE installation_unit SET serial_number = ${serial}, updated_at = now() WHERE id = ${id}`;
+    return {};
+  });
+  if ("error" in r) return { ok: false, error: r.error };
+  return { ok: true, serial_number: serial };
 }
 
 export async function markPoControl(id: string, po_number?: string): Promise<InstallationActionResult> {
@@ -435,17 +465,20 @@ export async function markBast(id: string, bast_number: string): Promise<Install
   const sql = db();
   const bast = nomorDokumen(bast_number, "No. BAST");
   if (!bast.ok) return { ok: false, error: bast.error };
-  const rows = await sql`SELECT id, training_done, bast_done FROM installation_unit WHERE id = ${id}`;
+  const rows = await sql`SELECT id, training_done, bast_done, serial_number FROM installation_unit WHERE id = ${id}`;
   if (rows.length === 0) return { ok: false, error: "unit instalasi tidak ditemukan" };
   if (!rows[0].training_done) {
     return { ok: false, error: "Training belum selesai — selesaikan langkah sebelumnya dulu" };
   }
   if (rows[0].bast_done) return { ok: false, error: "langkah BAST sudah selesai" };
+  if (!String(rows[0].serial_number ?? "").trim()) {
+    return { ok: false, error: "Serial number belum diisi — isi SN dulu (tombol Isi SN) sebelum BAST" };
+  }
   const done = await sql`
     UPDATE installation_unit
     SET bast_number = ${bast.v}, bast_done = TRUE, bast_at = now(),
         status = 'bast', updated_at = now()
-    WHERE id = ${id} AND training_done AND NOT bast_done
+    WHERE id = ${id} AND training_done AND NOT bast_done AND btrim(COALESCE(serial_number, '')) <> ''
     RETURNING id
   `;
   if (done.length === 0) return { ok: false, error: KALAH_BALAPAN };

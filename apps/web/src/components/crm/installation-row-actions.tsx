@@ -27,6 +27,9 @@ interface InstallationUnit {
   alat_name: string;
   status: string;
   po_number: string | null;
+  product_id?: number | null;
+  serial_number: string | null;
+  bast_done: boolean;
 }
 
 interface StepDef {
@@ -90,6 +93,109 @@ const STEP_BY_STATUS: Record<string, StepDef> = {
 };
 
 export function InstallationRowActions({ row }: { row: InstallationUnit }) {
+  // SN boleh kosong saat unit dibuat; tombol Isi SN tampil sampai SN terisi
+  // (server menolak BAST selama SN kosong).
+  const perluSn = !row.serial_number && !row.bast_done;
+  return (
+    <div className="flex flex-wrap justify-end gap-1.5">
+      {perluSn && <IsiSnButton row={row} />}
+      <StepButton row={row} />
+    </div>
+  );
+}
+
+function IsiSnButton({ row }: { row: InstallationUnit }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saran, setSaran] = useState<{ sn: string; customer?: string | null; kota?: string | null; sudah_terpakai?: boolean }[]>([]);
+
+  useEffect(() => {
+    if (!open || row.product_id == null) return;
+    void fetch(`/api/installations/sn-options?product_id=${row.product_id}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setSaran(Array.isArray(d?.saran) ? d.saran : []))
+      .catch(() => {});
+  }, [open, row.product_id]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/installations/${row.id}/serial-number`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ serial_number: value.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.ok === false) throw new Error(data.error ?? "gagal menyimpan");
+      setValue("");
+      setOpen(false);
+      router.refresh();
+    } catch (err) {
+      setError(String(err instanceof Error ? err.message : err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (!o) {
+          setValue("");
+          setError(null);
+        }
+      }}
+    >
+      <DialogTrigger render={<Button size="sm" variant="outline" />}>Isi SN</DialogTrigger>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Isi serial number</DialogTitle>
+          <DialogDescription>{row.alat_name}</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="contents">
+          <DialogBody className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor={`iu-sn-${row.id}`}>Serial number *</Label>
+              <Input
+                id={`iu-sn-${row.id}`}
+                required
+                list={`iu-sn-saran-${row.id}`}
+                autoComplete="off"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                placeholder={saran.length ? "ketik untuk mencari SN di Populasi Alat…" : undefined}
+              />
+              <datalist id={`iu-sn-saran-${row.id}`}>
+                {saran.map((s) => (
+                  <option
+                    key={s.sn}
+                    value={s.sn}
+                    label={[s.customer, s.kota].filter(Boolean).join(" · ") + (s.sudah_terpakai ? " — sudah tercatat di Instalasi" : "")}
+                  />
+                ))}
+              </datalist>
+              <p className="text-muted-foreground text-xs">Wajib terisi sebelum BAST. Sesudah BAST, SN terkunci.</p>
+            </div>
+            {error && <p className="text-destructive text-sm">{error}</p>}
+          </DialogBody>
+          <DialogFooter>
+            <Button type="submit" disabled={busy}>{busy ? "Menyimpan…" : "Simpan"}</Button>
+            <DialogClose render={<Button type="button" variant="outline" />}>Batal</DialogClose>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function StepButton({ row }: { row: InstallationUnit }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
@@ -195,6 +301,9 @@ export function InstallationRowActions({ row }: { row: InstallationUnit }) {
                 </>
               )}
             </div>
+            {step.endpoint === "bast" && !row.serial_number && (
+              <p className="text-sm text-amber-700">Serial number unit ini belum diisi — isi lewat tombol Isi SN dulu, BAST akan ditolak.</p>
+            )}
             {error && <p className="text-destructive text-sm">{error}</p>}
           </DialogBody>
           <DialogFooter>

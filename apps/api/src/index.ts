@@ -204,6 +204,7 @@ import {
   markTeknisiAssign,
   markTrainingDone,
   markBast,
+  setSerialNumber,
   installationOptions,
   saranSnInstalasi,
 } from "./repo/installation.js";
@@ -403,6 +404,12 @@ import {
   getTicketById,
   resolveTicket,
   assignTicketManual,
+  listPesanMasuk,
+  abaikanPesan,
+  ticketDariPesan,
+  listGrupSumber,
+  tambahGrupSumber,
+  hapusGrupSumber,
 } from "./repo/serviceticket.js";
 import {
   listInboundReceiving,
@@ -4179,9 +4186,8 @@ app.post("/installations", async (c) => {
   if (body.product_id == null || (body.account_id == null && !body.customer_baru?.trim())) {
     return c.json({ error: "product_id + (account_id ATAU customer_baru) wajib — alat dari katalog, customer dari katalog atau customer baru" }, 400);
   }
-  if (!body.serial_number?.trim()) {
-    return c.json({ error: "serial_number wajib" }, 400);
-  }
+  // SN boleh kosong saat unit dibuat (alat belum keluar gudang); diisi lewat
+  // POST /installations/:id/serial-number dan wajib sebelum BAST (markBast).
   const r = await createInstallation({
     product_id: Number(body.product_id),
     account_id: body.account_id == null ? null : Number(body.account_id),
@@ -4273,6 +4279,18 @@ app.post("/installations/:id/training", async (c) => {
     // training_notes opsional
   }
   const r = await markTrainingDone(c.req.param("id"), body.training_notes);
+  return c.json(r, r.ok ? 200 : 400);
+});
+
+app.post("/installations/:id/serial-number", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  let body: { serial_number?: string };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "invalid JSON body" }, 400);
+  }
+  const r = await setSerialNumber(c.req.param("id"), String(body.serial_number ?? ""));
   return c.json(r, r.ok ? 200 : 400);
 });
 
@@ -8626,7 +8644,15 @@ app.get("/teknisi-roster", async (c) => {
 
 app.post("/service-tickets", async (c) => {
   if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
-  let body: { complaint_text?: string; customer_id?: number | string | null; customer_name?: string; area?: string };
+  let body: {
+    complaint_text?: string;
+    customer_id?: number | string | null;
+    customer_name?: string;
+    area?: string;
+    severity?: string;
+    teknisi_id?: string;
+    by?: string;
+  };
   try {
     body = await c.req.json();
   } catch {
@@ -8643,6 +8669,9 @@ app.post("/service-tickets", async (c) => {
       customer_id: body.customer_id ?? null,
       customer_name: body.customer_name,
       area: body.area,
+      severity: body.severity,
+      teknisi_id: body.teknisi_id || null,
+      by: body.by ?? null,
       source: "manual",
     });
     return c.json(ticket, 201);
@@ -8655,6 +8684,72 @@ app.get("/service-tickets", async (c) => {
   if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
   const tickets = await listTickets(c.req.query("status") || undefined);
   return c.json({ count: tickets.length, tickets });
+});
+
+// Kotak masuk: pesan WA grup customer + grup tambahan yang belum jadi tiket
+// (issue #2566). Didaftarkan SEBELUM /service-tickets/:id.
+app.get("/service-tickets/pesan-masuk", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  const hari = Number(c.req.query("hari") ?? 14);
+  return c.json(await listPesanMasuk(Number.isFinite(hari) ? hari : 14));
+});
+
+app.post("/service-tickets/pesan-masuk/abaikan", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  let body: { wa_message_id?: string; by?: string } = {};
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "invalid JSON body" }, 400);
+  }
+  if (!body.wa_message_id) return c.json({ error: "wa_message_id wajib" }, 400);
+  return c.json(await abaikanPesan(body.wa_message_id, body.by ?? null));
+});
+
+app.post("/service-tickets/pesan-masuk/jadikan", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  let body: { wa_message_id?: string; complaint_text?: string; customer_id?: number | string | null; severity?: string; teknisi_id?: string; by?: string } = {};
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "invalid JSON body" }, 400);
+  }
+  if (!body.wa_message_id) return c.json({ error: "wa_message_id wajib" }, 400);
+  try {
+    const ticket = await ticketDariPesan({
+      wa_message_id: body.wa_message_id,
+      complaint_text: body.complaint_text,
+      customer_id: body.customer_id ?? null,
+      severity: body.severity,
+      teknisi_id: body.teknisi_id || null,
+      by: body.by ?? null,
+    });
+    return c.json(ticket, 201);
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : "gagal membuat tiket" }, 400);
+  }
+});
+
+app.get("/service-tickets/grup-sumber", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  return c.json(await listGrupSumber());
+});
+
+app.post("/service-tickets/grup-sumber", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  let body: { group_jid?: string; by?: string } = {};
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "invalid JSON body" }, 400);
+  }
+  const r = await tambahGrupSumber(String(body.group_jid ?? ""), body.by ?? null);
+  return c.json(r, r.ok ? 200 : 400);
+});
+
+app.delete("/service-tickets/grup-sumber/:jid", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  return c.json(await hapusGrupSumber(c.req.param("jid")));
 });
 
 app.get("/service-tickets/:id", async (c) => {
