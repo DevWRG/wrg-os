@@ -5,8 +5,10 @@ Disiapkan 3 Des 2026.
 **Status:**
 - ✅ Tahap 0 (3 Des 2026): Python 3.12.16 via Homebrew; freeze prod (25 paket) di `~/DevWRG/ops/ai-lock-py39-20261203.txt`.
 - ✅ Tahap 1a (3 Des 2026, ±11.55 WIB): dev `services/ai/.venv` = 3.12.16 dengan paket identik prod; venv lama di `.venv-py39`. Import app OK (juga dengan `-W error::DeprecationWarning`), unittest 148/148 (sama dengan baseline 3.9), `wrg-dev-ai` restart bersih, `/health` OK, jalur `pdf_page_images` (pypdfium2 → PNG) OK. Pantau ±1 hari kerja.
-- 🔄 Tahap 2: PR CI matrix 3.9+3.12 + komentar.
-- ⏳ Tahap 1b, 3: belum.
+- ✅ Tahap 2 (3 Des 2026, #2548): CI matrix 3.9+3.12 + komentar.
+- ✅ Tahap 1b (4 Des 2026, ±10.35 WIB): prod `.venv` = 3.12.16, paket identik, downtime ±2 dtk; venv lama `.venv-py39`. Smoke test + 5 hari tanpa error Python (restart hanya dari deploy).
+- ✅ Tahap 2b (9 Des 2026): entri 3.9 dihapus dari CI; `ai-check` = 3.12 di `ubuntu-latest`.
+- ⏳ Tahap 3: lepas pin 4 paket + ignore dependabot. Hapus `.venv-py39` prod ±11 Des.
 
 ## Kenapa
 
