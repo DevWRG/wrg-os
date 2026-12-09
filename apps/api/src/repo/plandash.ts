@@ -64,8 +64,15 @@ export async function reportSummary(from: string, to: string) {
       SELECT count(*)::int AS total_activity,
              count(*) FILTER (WHERE is_unmatched)::int AS unmatched_activity
       FROM activity_log WHERE tanggal BETWEEN ${from} AND ${to}
+    ),
+    -- F175: plan per alat Teknisi (#PLAN/#REPORT) — sejajar sales_plan (AM) & sales_todo (non-AM).
+    tk AS (
+      SELECT count(*)::int AS total_teknisi_items,
+             count(*) FILTER (WHERE reported_at IS NOT NULL)::int AS teknisi_reported,
+             count(*) FILTER (WHERE is_late)::int AS teknisi_late
+      FROM teknisi_plan_item WHERE tanggal BETWEEN ${from} AND ${to}
     )
-    SELECT * FROM wd, uc, pl, td, ac
+    SELECT * FROM wd, uc, pl, td, ac, tk
   `;
   const c = {
     working_days: Number(r.working_days),
@@ -80,10 +87,13 @@ export async function reportSummary(from: string, to: string) {
     todo_unmatched: Number(r.todo_unmatched),
     total_activity: Number(r.total_activity),
     unmatched_activity: Number(r.unmatched_activity),
+    total_teknisi_items: Number(r.total_teknisi_items),
+    teknisi_reported: Number(r.teknisi_reported),
+    teknisi_late: Number(r.teknisi_late),
   };
-  const total_plan = c.total_plan_visits + c.total_todo_items;
-  const reported = c.plan_reported + c.todo_matched;
-  const late = c.plan_late + c.todo_late;
+  const total_plan = c.total_plan_visits + c.total_todo_items + c.total_teknisi_items;
+  const reported = c.plan_reported + c.todo_matched + c.teknisi_reported;
+  const late = c.plan_late + c.todo_late + c.teknisi_late;
   const aktivitas = c.total_activity + c.todo_matched + c.todo_unmatched;
   const unmatched = c.unmatched_activity + c.todo_unmatched;
   return {
@@ -96,6 +106,7 @@ export async function reportSummary(from: string, to: string) {
       total_plan,
       total_plan_visits: c.total_plan_visits,
       total_todo_items: c.total_todo_items,
+      total_teknisi_items: c.total_teknisi_items,
       reported,
       completion: total_plan > 0 ? Math.round((reported / total_plan) * 100) : 0,
       late,
@@ -245,9 +256,9 @@ export async function reportCompliance(from: string, to: string): Promise<{
     ),
     cls AS (
       SELECT a.am_id,
-        (sp_total + st_total) > 0 AS has_plan,
-        (sp_late + st_late) > 0 AS is_late,
-        ((sp_total + st_total) > 0 AND (sp_unrep + st_unrep) = 0) AS fully_reported
+        (sp_total + st_total + tk_total) > 0 AS has_plan,
+        (sp_late + st_late + tk_late) > 0 AS is_late,
+        ((sp_total + st_total + tk_total) > 0 AND (sp_unrep + st_unrep + tk_unrep) = 0) AS fully_reported
       FROM am a CROSS JOIN wdays w
       CROSS JOIN LATERAL (
         SELECT
@@ -256,7 +267,10 @@ export async function reportCompliance(from: string, to: string): Promise<{
           (SELECT count(*) FROM sales_plan sp WHERE sp.am_id=a.am_id AND sp.tanggal=w.tanggal AND sp.is_late_plan) AS sp_late,
           (SELECT count(*) FROM sales_todo st WHERE st.am_id=a.am_id AND st.tanggal=w.tanggal) AS st_total,
           (SELECT count(*) FROM sales_todo st WHERE st.am_id=a.am_id AND st.tanggal=w.tanggal AND st.reported=false) AS st_unrep,
-          (SELECT count(*) FROM sales_todo st WHERE st.am_id=a.am_id AND st.tanggal=w.tanggal AND st.is_late_plan) AS st_late
+          (SELECT count(*) FROM sales_todo st WHERE st.am_id=a.am_id AND st.tanggal=w.tanggal AND st.is_late_plan) AS st_late,
+          (SELECT count(*) FROM teknisi_plan_item tp WHERE tp.teknisi_id=a.am_id AND tp.tanggal=w.tanggal) AS tk_total,
+          (SELECT count(*) FROM teknisi_plan_item tp WHERE tp.teknisi_id=a.am_id AND tp.tanggal=w.tanggal AND tp.reported_at IS NULL) AS tk_unrep,
+          (SELECT count(*) FROM teknisi_plan_item tp WHERE tp.teknisi_id=a.am_id AND tp.tanggal=w.tanggal AND tp.is_late) AS tk_late
       ) x
       WHERE NOT EXISTS (SELECT 1 FROM user_leave ul WHERE ul.am_id=a.am_id AND w.tanggal BETWEEN ul.start_date AND ul.end_date)
     )
@@ -397,7 +411,10 @@ export async function reportDailyTrend(from: string, to: string) {
       COALESCE((SELECT sum(total_items) FROM sales_todo WHERE tanggal=g.d::date),0)::int AS todo_items,
       COALESCE((SELECT count(*) FROM sales_todo WHERE tanggal=g.d::date AND is_late_plan),0)::int AS todo_late,
       COALESCE((SELECT count(*) FROM sales_todo WHERE tanggal=g.d::date AND reported),0)::int AS todo_reported,
-      COALESCE((SELECT count(*) FROM activity_log WHERE tanggal=g.d::date),0)::int AS total_activity
+      COALESCE((SELECT count(*) FROM activity_log WHERE tanggal=g.d::date),0)::int AS total_activity,
+      COALESCE((SELECT count(*) FROM teknisi_plan_item WHERE tanggal=g.d::date),0)::int AS tek_items,
+      COALESCE((SELECT count(*) FROM teknisi_plan_item WHERE tanggal=g.d::date AND reported_at IS NOT NULL),0)::int AS tek_reported,
+      COALESCE((SELECT count(*) FROM teknisi_plan_item WHERE tanggal=g.d::date AND is_late),0)::int AS tek_late
     FROM generate_series(${from}::date, ${to}::date, '1 day') g(d)
     ORDER BY g.d
   `;
@@ -405,9 +422,9 @@ export async function reportDailyTrend(from: string, to: string) {
     tanggal: String(r.tanggal),
     is_working: Boolean(r.is_working),
     holiday: r.holiday ? String(r.holiday) : null,
-    plan: Number(r.plan_visits) + Number(r.todo_items),
-    report: Number(r.total_activity) + Number(r.todo_reported),
-    late: Number(r.plan_late) + Number(r.todo_late),
+    plan: Number(r.plan_visits) + Number(r.todo_items) + Number(r.tek_items),
+    report: Number(r.total_activity) + Number(r.todo_reported) + Number(r.tek_reported),
+    late: Number(r.plan_late) + Number(r.todo_late) + Number(r.tek_late),
   }));
 }
 
@@ -466,10 +483,33 @@ export async function reportDetailAll(from: string, to: string) {
              ) WITH ORDINALITY e(el, ord)
       ) it
       WHERE st.tanggal BETWEEN ${from} AND ${to}
+    ),
+    -- F175: 1 baris per alat di #PLAN Teknisi; hasil dari blok #REPORT yang merujuknya.
+    teknisi_rows AS (
+      SELECT tp.tanggal::text AS tanggal, tp.teknisi_id AS am_id,
+             COALESCE(initcap(mu.panggilan), mu.nama) AS nama, mu.role, mu.cabang,
+             'Teknisi'::text AS jenis, tp.urut::int AS seq,
+             COALESCE(NULLIF(ac.name, ''), tp.faskes_teks) AS customer_name,
+             concat_ws(' · ', tp.jenis, NULLIF(tp.alat_teks, ''), NULLIF(tp.sn_teks, '')) AS tujuan,
+             NULL::text AS goal,
+             CASE WHEN tp.reported_at IS NOT NULL THEN 'reported' WHEN tp.is_late THEN 'late' ELSE 'pending' END AS status,
+             ka.hasil, NULL::text AS next_action,
+             tp.start_lat AS visit_lat, tp.start_lon AS visit_lon, FALSE AS visit_date_mismatch
+      FROM teknisi_plan_item tp
+      JOIN master_user mu ON mu.am_id = tp.teknisi_id
+      LEFT JOIN accurate_customer ac ON ac.id = tp.account_id
+      LEFT JOIN LATERAL (
+        SELECT concat_ws(' — ', ka.status, NULLIF(ka.kegiatan, ''), NULLIF(ka.catatan, '')) AS hasil
+        FROM teknisi_kunjungan_alat ka WHERE ka.plan_item_id = tp.id
+        ORDER BY ka.id DESC LIMIT 1
+      ) ka ON true
+      WHERE tp.tanggal BETWEEN ${from} AND ${to}
     )
     SELECT * FROM plan_rows
     UNION ALL
     SELECT * FROM todo_rows
+    UNION ALL
+    SELECT * FROM teknisi_rows
     ORDER BY tanggal DESC, nama, jenis, seq
   `;
   return rows.map((r) => ({
@@ -513,6 +553,20 @@ export async function reportDrilldown(amId: string, from: string, to: string) {
     FROM activity_log WHERE am_id=${amId} AND plan_id IS NULL AND tanggal BETWEEN ${from} AND ${to}
     ORDER BY tanggal DESC
   `;
+  // F175: plan per alat Teknisi + hasil #REPORT-nya.
+  const teknisi = await sql`
+    SELECT tp.tanggal::text, tp.urut, COALESCE(NULLIF(ac.name, ''), tp.faskes_teks) AS faskes,
+           tp.jenis, tp.alat_teks, tp.sn_teks, tp.is_late, tp.started_at::text, tp.reported_at::text,
+           ka.status AS hasil_status, ka.kegiatan, ka.catatan
+    FROM teknisi_plan_item tp
+    LEFT JOIN accurate_customer ac ON ac.id = tp.account_id
+    LEFT JOIN LATERAL (
+      SELECT status, kegiatan, catatan FROM teknisi_kunjungan_alat
+      WHERE plan_item_id = tp.id ORDER BY id DESC LIMIT 1
+    ) ka ON true
+    WHERE tp.teknisi_id=${amId} AND tp.tanggal BETWEEN ${from} AND ${to}
+    ORDER BY tp.tanggal DESC, tp.urut
+  `;
   return {
     user: user
       ? {
@@ -552,6 +606,20 @@ export async function reportDrilldown(amId: string, from: string, to: string) {
       customer_name: r.customer_name ? String(r.customer_name) : null,
       hasil: r.hasil ? String(r.hasil) : null,
       next_action: r.next_action ? String(r.next_action) : null,
+    })),
+    teknisi: teknisi.map((r) => ({
+      tanggal: String(r.tanggal),
+      urut: Number(r.urut),
+      faskes: r.faskes ? String(r.faskes) : null,
+      jenis: String(r.jenis),
+      alat: r.alat_teks ? String(r.alat_teks) : null,
+      sn: r.sn_teks ? String(r.sn_teks) : null,
+      is_late: Boolean(r.is_late),
+      started_at: r.started_at ? String(r.started_at) : null,
+      reported_at: r.reported_at ? String(r.reported_at) : null,
+      hasil_status: r.hasil_status ? String(r.hasil_status) : null,
+      kegiatan: r.kegiatan ? String(r.kegiatan) : null,
+      catatan: r.catatan ? String(r.catatan) : null,
     })),
   };
 }

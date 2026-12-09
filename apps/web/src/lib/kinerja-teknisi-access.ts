@@ -26,3 +26,13 @@ export function canViewKinerjaSemua(u?: AccessUser | null): boolean {
   if (!u) return false;
   return canOrLegacy(u, FITUR_KINERJA_SEMUA, fallback(u));
 }
+
+// Menu "Teknisi Plan & Report" (grup HR, sejajar Operation/Visits Plan & Report) — keputusan
+// user 9 Des 2026. Kunci sendiri `teknisi-plan-report`; sebelum Sync Fitur ikut pemegang
+// Kinerja Teknisi + direktur/admin/superuser. Cakupan teknisi tetap ditegakkan apps/api.
+export const FITUR_TEKNISI_PLAN_REPORT = "teknisi-plan-report";
+
+export function canViewTeknisiPlanReport(u?: AccessUser | null): boolean {
+  if (!u) return false;
+  return canOrLegacy(u, FITUR_TEKNISI_PLAN_REPORT, fallback(u) || canViewKinerjaTeknisi(u));
+}

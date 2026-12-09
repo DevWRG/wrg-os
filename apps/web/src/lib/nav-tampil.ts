@@ -14,7 +14,7 @@ import type { NavGroup, NavItem } from "./nav";
 export const GRUP_TAMPIL: { label: string; urls: string[] }[] = [
   { label: "Saya", urls: ["/me", "/raport", "/insentif", "/npk/self", "/npk/am-self"] },
   { label: "Dasbor", urls: ["/overview", "/executive", "/watchpoint", "/sales-command", "/direktur-inbox", "/approval-requests", "/briefings"] },
-  { label: "Plan & Report", urls: ["/plan-report", "/calendar", "/visits", "/todos", "/reminders"] },
+  { label: "Plan & Report", urls: ["/plan-report", "/calendar", "/visits", "/todos", "/teknisi-plan-report", "/reminders"] },
   { label: "Penjualan", urls: ["/pipeline", "/accounts", "/ar", "/sales-docs", "/order-wa", "/demo-trial", "/permintaan-produk", "/lpse-tender", "/insentif/tim"] },
   { label: "Marketing", urls: ["/kampanye", "/pameran", "/brosur", "/competitor"] },
   { label: "Analitik", urls: ["/sales-analytics", "/product-scorecard", "/pmf-scorecard", "/kohort", "/profitabilitas-area", "/report-library"] },
@@ -37,6 +37,7 @@ export const NAMA_TAMPIL: Record<string, string> = {
   "/plan-report": "Ringkasan Plan & Report",
   "/todos": "Plan Operasional",
   "/visits": "Plan Kunjungan",
+  "/teknisi-plan-report": "Plan Teknisi",
   "/reminders": "Pengingat",
   "/leave": "Cuti & Izin",
   "/holidays": "Hari Libur Nasional",

@@ -10,7 +10,8 @@ const TAB = new Set(["teknisi", "jadwal", "kerja"]);
 const QUERY = ["teknisi", "dari", "sampai"] as const;
 
 export async function GET(req: Request, ctx: { params: Promise<{ tab: string }> }) {
-  const guard = await requireFeature("/kinerja-teknisi", "view");
+  // Dipakai juga menu "Teknisi Plan & Report" (grup HR) — salah satu izin cukup.
+  const guard = await requireFeature(["/kinerja-teknisi", "/teknisi-plan-report"], "view");
   if (!guard.ok) return guard.res;
   const { tab } = await ctx.params;
   if (!TAB.has(tab)) return Response.json({ error: "tab tidak dikenal" }, { status: 404 });

@@ -28,6 +28,7 @@ interface Kpi {
   total_plan: number;
   total_plan_visits: number;
   total_todo_items: number;
+  total_teknisi_items?: number;
   reported: number;
   completion: number;
   late: number;
@@ -154,7 +155,7 @@ function Kpis({ k }: { k: Kpi }) {
   const cards: { label: string; value: number | string; sub: string; icon: LucideIcon; chip: string; pill?: string; pillCls?: string }[] = [
     { label: "Hari kerja", value: k.working_days, sub: "dalam rentang", icon: CalendarDays, chip: "bg-info-soft text-info" },
     { label: "Karyawan wajib", value: k.users_wajib, sub: `dari ${k.users_aktif} aktif`, icon: UsersRound, chip: "bg-primary-soft text-primary" },
-    { label: "Total Plan", value: k.total_plan, sub: `${k.total_plan_visits} kunjungan + ${k.total_todo_items} todo`, icon: ClipboardList, chip: "bg-primary-soft text-primary" },
+    { label: "Total Plan", value: k.total_plan, sub: `${k.total_plan_visits} kunjungan + ${k.total_todo_items} todo + ${k.total_teknisi_items ?? 0} alat teknisi`, icon: ClipboardList, chip: "bg-primary-soft text-primary" },
     { label: "Reported", value: k.reported, sub: "dari plan terkirim", icon: CheckCircle2, chip: "bg-success-soft text-success", pill: `${k.completion}% selesai`, pillCls: compTone },
     { label: "Late submission", value: k.late, sub: "submit lewat batas", icon: Clock, chip: "bg-danger-soft text-danger", pill: k.late > 0 ? "perlu cek" : undefined, pillCls: "bg-danger-soft text-danger" },
     { label: "Aktivitas (report)", value: k.aktivitas, sub: "items report", icon: Activity, chip: "bg-info-soft text-info" },

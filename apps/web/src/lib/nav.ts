@@ -77,7 +77,7 @@ import { canViewGaReporting } from "@/lib/ga-reporting-access";
 import { canViewAuditFindings } from "@/lib/audit-finding-access";
 import { canViewOvertime } from "@/lib/overtime-access";
 import { canViewKasStation } from "@/lib/kas-station-access";
-import { canViewKinerjaTeknisi } from "@/lib/kinerja-teknisi-access";
+import { canViewKinerjaTeknisi, canViewTeknisiPlanReport } from "@/lib/kinerja-teknisi-access";
 import { canViewRiwayatAlat } from "@/lib/riwayat-alat-access";
 import { canViewBuktiPembayaran } from "@/lib/bukti-pembayaran-access";
 import { canViewProfitabilitasArea } from "@/lib/profitabilitas-area-access";
@@ -157,6 +157,8 @@ export const NAV: NavGroup[] = [
       // non-superuser (menu hilang tanpa ada yang merasa mencabut izin).
       { title: "Operation Plan & Report", url: "/todos", icon: ListChecks },
       { title: "Visits Plan & Report", url: "/visits", icon: MapPin },
+      // #PLAN/#START/#REPORT Teknisi (F175) — tampilan sama dgn tab Plan & Report di Kinerja Teknisi.
+      { title: "Teknisi Plan & Report", url: "/teknisi-plan-report", icon: HardHat, badge: "NEW", show: canViewTeknisiPlanReport },
       { title: "Reminders", url: "/reminders", icon: Bell },
       { title: "Holidays", url: "/holidays", icon: CalendarOff },
       { title: "Manage Leave", url: "/leave", icon: CalendarDays },

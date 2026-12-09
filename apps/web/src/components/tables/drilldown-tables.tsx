@@ -81,3 +81,48 @@ const unmatchedColumns: DataColumn<UnmatchedRow>[] = [
 export function DrilldownUnmatchedTable({ rows }: { rows: UnmatchedRow[] }) {
   return <DataTable columns={unmatchedColumns} data={rows} getKey={(_, i) => String(i)} searchPlaceholder="Cari…" />;
 }
+
+// F175: plan per alat Teknisi (#PLAN) + hasil #REPORT-nya.
+export interface TeknisiPlanRow {
+  tanggal: string;
+  urut: number;
+  faskes: string | null;
+  jenis: string;
+  alat: string | null;
+  sn: string | null;
+  is_late: boolean;
+  started_at: string | null;
+  reported_at: string | null;
+  hasil_status: string | null;
+  kegiatan: string | null;
+  catatan: string | null;
+}
+
+const teknisiColumns: DataColumn<TeknisiPlanRow>[] = [
+  { id: "tanggal", header: "Tgl", sortable: true, accessor: (t) => t.tanggal, cell: (t) => <span className="text-muted-foreground whitespace-nowrap">{tgl(t.tanggal)}</span> },
+  { id: "faskes", header: "Faskes", sortable: true, accessor: (t) => t.faskes ?? "", cell: (t) => <span className="font-medium">{t.faskes ?? "—"}</span> },
+  { id: "jenis", header: "Jenis", sortable: true, accessor: (t) => t.jenis },
+  { id: "alat", header: "Alat · SN", accessor: (t) => [t.alat, t.sn].filter(Boolean).join(" · "), cell: (t) => <span className="text-muted-foreground">{[t.alat, t.sn].filter(Boolean).join(" · ") || "—"}</span> },
+  {
+    id: "status",
+    header: "Status",
+    sortable: true,
+    accessor: (t) => (t.reported_at ? "reported" : t.is_late ? "late" : "pending"),
+    cell: (t) =>
+      t.reported_at ? <Badge variant="secondary">reported</Badge> : t.is_late ? <Badge variant="destructive">late</Badge> : <Badge variant="outline">pending</Badge>,
+  },
+  {
+    id: "hasil",
+    header: "Hasil",
+    accessor: (t) => [t.hasil_status, t.kegiatan, t.catatan].filter(Boolean).join(" — "),
+    cell: (t) => (
+      <span className="text-muted-foreground block max-w-[32rem] whitespace-pre-wrap break-words">
+        {[t.hasil_status, t.kegiatan, t.catatan].filter(Boolean).join(" — ") || "—"}
+      </span>
+    ),
+  },
+];
+
+export function DrilldownTeknisiTable({ rows }: { rows: TeknisiPlanRow[] }) {
+  return <DataTable columns={teknisiColumns} data={rows} getKey={(t, i) => `${t.tanggal}-${t.urut}-${i}`} searchPlaceholder="Cari faskes / alat…" pageSize={10} />;
+}
