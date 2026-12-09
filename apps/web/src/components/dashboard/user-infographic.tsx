@@ -24,7 +24,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { DrilldownPlanTable, DrilldownUnmatchedTable } from "@/components/tables/drilldown-tables";
+import { DrilldownPlanTable, DrilldownTeknisiTable, DrilldownUnmatchedTable, type TeknisiPlanRow } from "@/components/tables/drilldown-tables";
 
 // ── Tipe respons /report/drilldown (lihat apps/api/src/repo/plandash.ts reportDrilldown) ──
 interface PlanRow {
@@ -75,6 +75,8 @@ interface Detail {
   plan: PlanRow[];
   todo: TodoRow[];
   unmatched: UnmatchedRow[];
+  /** F175 — plan per alat Teknisi; kosong untuk role lain. */
+  teknisi?: TeknisiPlanRow[];
 }
 
 // Bounding box Indonesia — replikasi apps/api/src/repo/visit.ts (verifyGeo).
@@ -251,6 +253,8 @@ export function UserInfographic({ amId, initialFrom, initialTo }: { amId: string
 
   const u = detail?.user ?? null;
   const isAM = u?.role === "AM";
+  // Teknisi yang sudah memakai #PLAN/#REPORT (F175) dihitung dari plan per alat, bukan sales_plan/todo.
+  const isTek = (u?.role ?? "").trim().toUpperCase() === "TEKNISI" && (detail?.teknisi?.length ?? 0) > 0;
 
   // ── Metrik dihitung dari rows (branch role) ──
   const m = useMemo(() => {
@@ -262,6 +266,26 @@ export function UserInfographic({ amId, initialFrom, initialTo }: { amId: string
     todo.forEach((t) => days.add(t.tanggal));
     unmatched.forEach((x) => days.add(x.tanggal));
 
+    if (isTek) {
+      const tek = detail?.teknisi ?? [];
+      tek.forEach((t) => days.add(t.tanggal));
+      const reported = tek.filter((t) => t.reported_at).length;
+      const lateOnly = tek.filter((t) => !t.reported_at && t.is_late).length;
+      return {
+        planCount: tek.length,
+        reportCount: reported,
+        late: tek.filter((t) => t.is_late).length,
+        unmatched: 0,
+        activeDays: days.size,
+        completion: tek.length > 0 ? Math.round((reported / tek.length) * 100) : null,
+        status: [
+          { name: "Reported", value: reported, fill: "var(--chart-1)" },
+          { name: "Late", value: lateOnly, fill: "var(--chart-3)" },
+          { name: "Belum report", value: Math.max(0, tek.length - reported - lateOnly), fill: "var(--muted)" },
+        ],
+        geo: null as Record<GeoStatus, number> | null,
+      };
+    }
     if (isAM) {
       const planCount = plan.length;
       const reportCount = plan.filter((p) => p.reported).length;
@@ -313,7 +337,7 @@ export function UserInfographic({ amId, initialFrom, initialTo }: { amId: string
       ],
       geo: null as Record<GeoStatus, number> | null,
     };
-  }, [detail, isAM]);
+  }, [detail, isAM, isTek]);
 
   // ── Tren harian/bulanan (bucket per bulan jika span > 92 hari) ──
   const trend = useMemo(() => {
@@ -330,7 +354,9 @@ export function UserInfographic({ amId, initialFrom, initialTo }: { amId: string
       g.report += r;
       map.set(k, g);
     };
-    if (isAM) {
+    if (isTek) {
+      (detail?.teknisi ?? []).forEach((t) => bump(t.tanggal, 1, t.reported_at ? 1 : 0));
+    } else if (isAM) {
       plan.forEach((p) => bump(p.tanggal, 1, p.reported ? 1 : 0));
     } else {
       todo.forEach((t) => {
@@ -342,7 +368,7 @@ export function UserInfographic({ amId, initialFrom, initialTo }: { amId: string
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([k, v]) => ({ bucket: k, ...v }));
     return { monthly, rows };
-  }, [detail, range, isAM]);
+  }, [detail, range, isAM, isTek]);
 
   const geoSlices = m.geo
     ? [
@@ -395,7 +421,7 @@ export function UserInfographic({ amId, initialFrom, initialTo }: { amId: string
         <>
           {/* KPI cards */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <Kpi icon={<ClipboardList className="size-4" />} label={isAM ? "Plan kunjungan" : "Item todo"} value={String(m.planCount)} tone="bg-primary-soft text-primary" />
+            <Kpi icon={<ClipboardList className="size-4" />} label={isTek ? "Plan alat (#PLAN)" : isAM ? "Plan kunjungan" : "Item todo"} value={String(m.planCount)} tone="bg-primary-soft text-primary" />
             <Kpi icon={<CheckCircle2 className="size-4" />} label="Reported" value={String(m.reportCount)} tone="bg-success-soft text-success" />
             <Kpi icon={<Clock className="size-4" />} label="Late" value={String(m.late)} tone="bg-danger-soft text-danger" />
             <Kpi icon={<AlertTriangle className="size-4" />} label="Unmatched" value={String(m.unmatched)} tone="bg-warning-soft text-warning" />
@@ -423,10 +449,10 @@ export function UserInfographic({ amId, initialFrom, initialTo }: { amId: string
 
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Status {isAM ? "Kunjungan" : "Todo"}</CardTitle>
+                <CardTitle className="text-sm font-medium">Status {isTek ? "Plan Teknisi" : isAM ? "Kunjungan" : "Todo"}</CardTitle>
               </CardHeader>
               <CardContent>
-                <CenterDonut slices={m.status} center={String(m.planCount)} sub={isAM ? "kunjungan" : "item"} />
+                <CenterDonut slices={m.status} center={String(m.planCount)} sub={isTek ? "alat" : isAM ? "kunjungan" : "item"} />
                 <Legend items={m.status.map((s) => ({ label: s.name, value: s.value, fill: s.fill }))} />
               </CardContent>
             </Card>
@@ -473,7 +499,18 @@ export function UserInfographic({ amId, initialFrom, initialTo }: { amId: string
           </Card>
 
           {/* Panel role-spesifik */}
-          {isAM ? (
+          {isTek ? (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-sm font-medium">
+                  <Activity className="size-4" /> Plan &amp; Report Teknisi ({detail.teknisi?.length ?? 0})
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <DrilldownTeknisiTable rows={detail.teknisi ?? []} />
+              </CardContent>
+            </Card>
+          ) : isAM ? (
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center gap-2 text-sm font-medium">

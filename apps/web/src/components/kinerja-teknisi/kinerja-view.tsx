@@ -136,7 +136,8 @@ const rentangBerkas = (dari: string, sampai: string) => (dari === sampai ? dari 
 const TAB_JADWAL = "jadwal";
 const TAB_KERJA = "kerja";
 
-export function KinerjaTeknisiView() {
+// hanyaPlanReport: dipakai menu "Teknisi Plan & Report" (grup HR) — tanpa tab Jadwal.
+export function KinerjaTeknisiView({ hanyaPlanReport = false }: { hanyaPlanReport?: boolean } = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -186,6 +187,8 @@ export function KinerjaTeknisiView() {
       />
     );
   }
+
+  if (hanyaPlanReport) return <TabKerja query={query} filter={filter} dari={dari} sampai={sampai} />;
 
   return (
     <Tabs value={tab} onValueChange={(v) => pindahTab(String(v))} className="gap-4">
