@@ -568,3 +568,27 @@ class KsoOcrCprrResponse(BaseModel):
     # Cek silang angka (mis. capex/test ≠ capex ÷ total test) — penanda salah
     # baca, bukan penolak.
     peringatan: List[str] = []
+
+
+# === PM & Kalibrasi: baca PDF sertifikat (tanpa LLM, issue #2566) ===
+class KalibrasiSertifikatRequest(BaseModel):
+    pdf_base64: str
+    dry_run: bool = False
+
+
+class KalibrasiSertifikatIsian(BaseModel):
+    nomor: Optional[str] = None
+    tanggal: Optional[str] = None
+    berlaku_mulai: Optional[str] = None
+    berlaku_sampai: Optional[str] = None
+    sn_kandidat: List[str] = []
+    faskes: Optional[str] = None
+    kategori: Optional[str] = None
+    model: Optional[str] = None
+
+
+class KalibrasiSertifikatResponse(BaseModel):
+    ok: bool = False
+    galat: Optional[str] = None
+    teks: str = ""
+    isian: KalibrasiSertifikatIsian = Field(default_factory=KalibrasiSertifikatIsian)

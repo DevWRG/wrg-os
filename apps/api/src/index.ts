@@ -478,6 +478,15 @@ import {
   markDone,
 } from "./repo/maintenance.js";
 import {
+  KalibrasiError,
+  MAKS_SERTIFIKAT,
+  bacaBerkasSertifikat,
+  hapusSertifikat,
+  listSertifikat,
+  ubahSertifikat,
+  unggahSertifikat,
+} from "./repo/kalibrasi.js";
+import {
   listAtkCategories,
   createAtkCategory,
   updateAtkCategory,
@@ -9160,6 +9169,63 @@ app.post("/kas-station/rekap/:id/realisasi", (c) => kasStationJalankan(c, async 
 
 // ── Instalasi Alat Lifecycle (F22, AFTERSALES) — checklist 5 langkah sekuensial:
 // PO control → SJ → Teknisi assign → Training done → BAST. ──
+// ── Sertifikat kalibrasi (migrasi 347, issue #2566): upload PDF → diurai services/ai
+// TANPA LLM → SN dicocokkan ke Populasi Alat/Instalasi. Izin dijaga BFF (menu
+// /maintenance); `oleh` dari sesi. ──
+const kalibrasiErr = (c: Context, e: unknown) => {
+  if (e instanceof KalibrasiError) return c.json({ error: e.message }, e.status);
+  throw e;
+};
+app.get("/kalibrasi-sertifikat", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  const rows = await listSertifikat();
+  return c.json({ count: rows.length, rows });
+});
+app.post("/kalibrasi-sertifikat", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  let body: Record<string, unknown>;
+  try {
+    body = await c.req.parseBody();
+  } catch {
+    return c.json({ error: "invalid multipart body" }, 400);
+  }
+  const file = body.file;
+  if (!(file instanceof File)) return c.json({ error: "file wajib diisi" }, 400);
+  if (file.size > MAKS_SERTIFIKAT) return c.json({ error: "file maksimal 8 MB" }, 400);
+  const oleh = typeof body.oleh === "string" && body.oleh.trim() ? body.oleh.trim() : null;
+  try {
+    return c.json(await unggahSertifikat({ nama: file.name, buf: new Uint8Array(await file.arrayBuffer()) }, oleh), 201);
+  } catch (e) { return kalibrasiErr(c, e); }
+});
+app.patch("/kalibrasi-sertifikat/:id", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  let body: Record<string, unknown>;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "invalid JSON body" }, 400);
+  }
+  const oleh = typeof body.oleh === "string" && body.oleh.trim() ? body.oleh.trim() : null;
+  try { return c.json(await ubahSertifikat(c.req.param("id"), body, oleh)); } catch (e) { return kalibrasiErr(c, e); }
+});
+app.delete("/kalibrasi-sertifikat/:id", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  try { return c.json(await hapusSertifikat(c.req.param("id"))); } catch (e) { return kalibrasiErr(c, e); }
+});
+app.get("/kalibrasi-sertifikat/:id/berkas", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  try {
+    const d = await bacaBerkasSertifikat(c.req.param("id"));
+    const ascii = d.nama.replace(/[^\x20-\x7e]/g, "_");
+    return c.body(new Uint8Array(d.buf), 200, {
+      "content-type": "application/pdf",
+      "content-disposition": `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(d.nama)}`,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    });
+  } catch (e) { return kalibrasiErr(c, e); }
+});
+
 app.get("/maintenance/eligible-units", async (c) => {
   if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
   const units = await listEligibleUnits();

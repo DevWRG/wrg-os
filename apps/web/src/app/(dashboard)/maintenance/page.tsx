@@ -2,6 +2,8 @@ import { gatewayFetch } from "@/lib/gateway";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { KalibrasiSertifikat } from "@/components/crm/kalibrasi-sertifikat";
 import { AddMaintenanceSheet } from "@/components/crm/add-maintenance-sheet";
 import { MaintenanceTable, type MaintenanceSchedule } from "@/components/tables/maintenance-table";
 
@@ -24,9 +26,15 @@ export default async function MaintenancePage() {
     <>
       <PageHeader
         title="PM & Kalibrasi"
-        description="Schedule preventive maintenance & kalibrasi per alat, reminder H-14 ke teknisi sebelum jatuh tempo."
+        description="Schedule preventive maintenance per alat (reminder H-14 ke teknisi) dan arsip sertifikat kalibrasi dari PDF."
         action={<AddMaintenanceSheet />}
       />
+      <Tabs defaultValue="jadwal" className="gap-4">
+        <TabsList className="max-w-full justify-start overflow-x-auto">
+          <TabsTrigger value="jadwal">Jadwal PM</TabsTrigger>
+          <TabsTrigger value="sertifikat">Sertifikat Kalibrasi</TabsTrigger>
+        </TabsList>
+        <TabsContent value="jadwal">
       <Card>
         <CardContent className="pt-6">
           {!schedules ? (
@@ -38,6 +46,11 @@ export default async function MaintenancePage() {
           )}
         </CardContent>
       </Card>
+        </TabsContent>
+        <TabsContent value="sertifikat">
+          <KalibrasiSertifikat />
+        </TabsContent>
+      </Tabs>
     </>
   );
 }
