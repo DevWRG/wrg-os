@@ -21,6 +21,16 @@
 --   g. kso_meta_hpp_v (BARU) — urutan yang sama per kunci meta.
 --   h. kso_parameter_mix_v (342) — campuran tes KK Bottom Line: + HPP average Finance sebelum kosong; label principal.
 --
+-- Bottom standar vs Bottom real (bagian 2 keputusan yang sama):
+--   i. harga_beli_rata_v (330) — kolom baru di belakang: qty_bonus, harga_rata_real. Baris faktur harga satuan ≤ Rp1
+--      dianggap barang bonus principal (asumsi — menunggu konfirmasi Finance): STANDAR membuangnya (seperti 330),
+--      REAL menghitung qty-nya (nilai ≈ 0) → harga rata-rata lebih rendah. Zybio dua channel: rata-rata campuran faktur.
+--   j. kso_reagent_hpp_v.hpp_real & kso_parameter_mix_v.hpp_real — sama dengan hpp, rata-rata beli diganti versi real.
+--   k. kso_bottomline_biaya — status_alat (beli/gratis principal), biaya_instalasi (sekali), biaya_servis_bulan, dan
+--      biaya reagen real (biaya_per_tes_real, biaya_tetap_harian_real, biaya_tangga_real) dari tombol hitung ulang.
+--      Alat gratis: Bottom standar = HPP alat (isi harga principal alat) + instalasi; Bottom real = instalasi saja.
+--      Servis per bulan ikut biaya tetap di keduanya.
+--
 -- Barang yang tetap tanpa angka diberi ESTIMASI di Simulator (rasio harga beli/harga daftar per brand, apps/web
 -- lib/kso/basis.ts) — Bottom Line TIDAK memakai estimasi (harga asli wajib sebelum diajukan ke Komite).
 -- Angka tidak di repo (repo publik). Additive + idempoten. Tanpa BEGIN/COMMIT (runner yang mengelola transaksi).
@@ -84,6 +94,40 @@ language sql stable as $f$
 $f$;
 comment on function public.kso_harga_principal(text) is '348: HPP Setup Harga (harga principal) periode terbaru per kode barang.';
 
+-- ---------- i. rata-rata beli 12 bulan: standar (tanpa bonus) + real (bonus ikut) ----------
+create or replace view public.harga_beli_rata_v as
+with baris as (
+  select l.accurate_detail_id, i.accurate_id as invoice_id, i.trans_date, l.item_no, l.qty, l.return_qty, l.unit_ratio, l.unit_price, l.total_price
+    from public.accurate_purchase_invoice_line l
+    join public.accurate_purchase_invoice i on i.accurate_id = l.invoice_id
+  union all
+  select r.accurate_detail_id, r.invoice_id, r.trans_date, r.item_no, r.qty, r.return_qty, r.unit_ratio, r.unit_price, r.total_price
+    from public.accurate_purchase_line_riwayat r
+   where not exists (select 1 from public.accurate_purchase_invoice_line l where l.accurate_detail_id = r.accurate_detail_id)
+), bersih as (
+  select item_no, invoice_id, trans_date, unit_price <= 1 as bonus,
+         (qty - return_qty) * coalesce(nullif(unit_ratio, 0), 1) as qty_satuan,
+         total_price * (qty - return_qty) / qty as nilai
+    from baris
+   where item_no is not null and qty > 0 and qty - return_qty > 0 and total_price is not null and total_price >= 0
+     and unit_price is not null
+     and trans_date >= (current_date - interval '12 months')::date
+)
+select item_no,
+       sum(qty_satuan) filter (where not bonus) as qty,
+       sum(nilai) filter (where not bonus) as nilai,
+       round(sum(nilai) filter (where not bonus) / sum(qty_satuan) filter (where not bonus), 2) as harga_rata,
+       (count(distinct invoice_id) filter (where not bonus))::int as n_faktur,
+       min(trans_date) filter (where not bonus) as dari, max(trans_date) filter (where not bonus) as sampai,
+       -- 348: kolom baru
+       coalesce(sum(qty_satuan) filter (where bonus), 0) as qty_bonus,
+       round(sum(nilai) / sum(qty_satuan), 2) as harga_rata_real
+  from bersih
+ group by item_no
+having sum(qty_satuan) filter (where not bonus) > 0;
+comment on view public.harga_beli_rata_v is
+  '330/348: HPP rata-rata tertimbang pembelian 12 bulan per kode barang Accurate (sesudah diskon, dikurangi retur; satuan Accurate). harga_rata = tanpa baris ≤ Rp1 (bonus); harga_rata_real = bonus ikut (qty bonus, nilai ≈ 0).';
+
 -- ---------- e. HPP per reagen ----------
 do $do$
 begin
@@ -105,7 +149,11 @@ begin
               when f.harga is not null then 'HPP average Finance'
               when r.harga_beli is not null then coalesce(r.harga_beli_sumber, 'isian Finance') end as hpp_sumber,
          round(f.harga * coalesce(r.beli_faktor, r.pricebook_faktor, 1), 2) as hpp_avg,
-         r.harga_beli as hpp_manual
+         r.harga_beli as hpp_manual,
+         coalesce(round(b.harga_rata_real * coalesce(r.beli_faktor, r.pricebook_faktor, 1), 2),
+                  round(x.hpp * coalesce(r.pricebook_faktor, 1), 2),
+                  round(f.harga * coalesce(r.beli_faktor, r.pricebook_faktor, 1), 2),
+                  r.harga_beli) as hpp_real
     from public.kso_reagent r
     join public.kso_analyzer a on a.id = r.analyzer_id
     left join lateral (
@@ -229,7 +277,8 @@ begin
          case when b.harga_rata is not null then 'rata-rata beli 12 bln'
               when x.hpp is not null then 'harga principal'
               when fa.harga is not null then 'HPP average Finance' end as hpp_sumber,
-         fa.harga::numeric(16,2) as hpp_avg
+         fa.harga::numeric(16,2) as hpp_avg,
+         coalesce(b.harga_rata_real, x.hpp, fa.harga)::numeric(16,2) as hpp_real
     from public.kso_analyzer a
     join public.kso_parameter p on p.grup = a.kategori
     join public.kso_parameter_sku s on s.grup = p.grup and s.parameter = p.nama
@@ -239,6 +288,26 @@ begin
     left join public.hpp_average_finance fa on fa.item_no = s.sku_kode
    where a.kategori = 'CC' and a.model_key is not null
   $v$;
+end $do$;
+
+-- ---------- k. Bottom standar vs real per model ----------
+do $do$
+begin
+  if to_regclass('public.kso_bottomline_biaya') is null then return; end if;
+  alter table public.kso_bottomline_biaya
+    add column if not exists status_alat text check (status_alat in ('beli', 'gratis')),
+    add column if not exists biaya_instalasi numeric check (biaya_instalasi >= 0),
+    add column if not exists biaya_servis_bulan numeric check (biaya_servis_bulan >= 0),
+    add column if not exists biaya_per_tes_real numeric check (biaya_per_tes_real >= 0),
+    add column if not exists biaya_tetap_harian_real numeric check (biaya_tetap_harian_real >= 0),
+    add column if not exists biaya_tangga_real jsonb;
+  -- biaya_per_tes boleh kosong: Finance bisa menandai status alat / instalasi sebelum biaya reagen ada
+  alter table public.kso_bottomline_biaya alter column biaya_per_tes drop not null;
+  comment on column public.kso_bottomline_biaya.status_alat is
+    '348: beli = dibeli WRG; gratis = dari principal (Bottom standar = HPP alat isian harga principal + instalasi; Bottom real = instalasi saja). NULL = belum ditandai Finance.';
+  comment on column public.kso_bottomline_biaya.biaya_instalasi is '348: biaya instalasi sekali per unit — ditambahkan ke HPP alat (standar & real).';
+  comment on column public.kso_bottomline_biaya.biaya_servis_bulan is '348: biaya servis per unit per bulan — ditambahkan ke biaya tetap (standar & real).';
+  comment on column public.kso_bottomline_biaya.biaya_per_tes_real is '348: reagen per tes dengan barang bonus principal dihitung (harga_rata_real) — khusus Bottom real.';
 end $do$;
 
 -- ---------- izin ----------

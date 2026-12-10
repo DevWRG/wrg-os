@@ -11,8 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
-import { biayaOtomatis, type MixKk } from "@/lib/kso/biaya-otomatis";
-import type { KsoAnalyzer } from "@/lib/kso/types";
+import { biayaOtomatisDenganReal, type BahanOtomatis } from "@/lib/kso/biaya-otomatis";
 
 import { kirim, rp, rpJt, waktu } from "./types";
 
@@ -42,6 +41,8 @@ interface Baris {
   gpm_realisasi: number | null; zona_realisasi: Zona | null; gpm: number | null; zona: Zona | null;
   volume_min: PerZona | null; harga_min: PerZona | null; hpp_maks: number | null; bottom: number | null; bottom_final: number | null;
   grid_volume: number[]; grid_harga: number[]; keputusan: Keputusan | null; units: Unit[];
+  /** 348: HPP alat tanpa instalasi; status alat (beli / gratis principal); instalasi sekali; servis per bulan. */
+  hpp_alat?: number | null; status_alat?: "beli" | "gratis" | null; biaya_instalasi?: number | null; biaya_servis_bulan?: number | null;
 }
 interface Jenis { jenis: string; kelompok: string; satuan: string; rupiah_per_tes_manual: string | null; margin_kotor: string | null }
 interface Izin { putus: boolean; angka: boolean; realLihat: boolean; realCatat: boolean }
@@ -53,7 +54,8 @@ interface DukunganBaris {
 }
 interface Real {
   izin: { realLihat: boolean; realCatat: boolean }; dukungan: DukunganBaris[];
-  model: { model_key: string; hpp_real: number | null; qc_real: number; gpm: number | null; zona: Zona | null; volume_min: PerZona | null; bottom: number | null }[];
+  model: { model_key: string; hpp_real: number | null; qc_real: number; reagen_real?: number | null; alat_gratis?: boolean;
+    gpm: number | null; zona: Zona | null; volume_min: PerZona | null; bottom: number | null }[];
 }
 
 const KEPUTUSAN = ["Setuju", "Ubah", "Tahan penempatan baru", "Tarik / relokasi", "Diskusikan"];
@@ -300,8 +302,9 @@ function HitungPriceBook({ onBerubah }: { onBerubah: () => void }) {
   const jalan = async () => {
     setSibuk(true); setPesan(null);
     try {
-      const bahan = await kirim<{ hariKerja: number; analyzers: KsoAnalyzer[]; mixKk?: MixKk[] }>("/api/kso-komite/bottom-line/bahan-otomatis");
-      const { baris, kurang } = biayaOtomatis(bahan);
+      const bahan = await kirim<BahanOtomatis>("/api/kso-komite/bottom-line/bahan-otomatis");
+      // 348: standar (bonus tak dihitung) + real (bonus principal dihitung) sekaligus
+      const { baris, kurang } = biayaOtomatisDenganReal(bahan);
       const r = baris.length ? await post("otomatis", { baris }) as { disimpan: string[]; dilewati: string[] } : { disimpan: [], dilewati: [] };
       setPesan([
         `${r.disimpan.length} model diperbarui`,
@@ -383,7 +386,11 @@ function DetailModel({ b, p, izin, onClose, onBerubah }: { b: Baris; p: Param; i
   const [cat, setCat] = useState(d?.catatan ?? "");
   // angka Finance
   const fin = b.hpp_sumber === "HPP standar Finance";
-  const [hpp, setHpp] = useState(fin && b.hpp ? String(b.hpp) : "");
+  const [hpp, setHpp] = useState(fin && b.hpp_alat ? String(b.hpp_alat) : "");
+  // 348: status alat & biaya instalasi/servis (alat gratis principal: HPP standar = harga principal alat)
+  const [status, setStatus] = useState<"" | "beli" | "gratis">(b.status_alat ?? "");
+  const [inst, setInst] = useState(b.biaya_instalasi == null ? "" : String(b.biaya_instalasi));
+  const [servis, setServis] = useState(b.biaya_servis_bulan == null ? "" : String(b.biaya_servis_bulan));
   const [reagen, setReagen] = useState(b.biaya_per_tes == null ? "" : String(b.biaya_per_tes));
   const [tetap, setTetap] = useState(String(b.biaya_tetap_bulan ?? 0));
   const [qc, setQc] = useState(String(b.qc_bulan ?? 0));
@@ -395,7 +402,9 @@ function DetailModel({ b, p, izin, onClose, onBerubah }: { b: Baris; p: Param; i
   // angka yang sedang diketik ikut ke peta & tiga angka forum
   // pilihan kemasan (284) hanya berlaku selama reagen/tes belum diubah tangan
   const tanggaBerlaku = b.biaya_tangga && b.biaya_tangga.length > 0 && reagen === String(b.biaya_per_tes) ? b.biaya_tangga : null;
-  const a: Angka = { reagen: reagen === "" ? null : Number(reagen), tetap: Number(tetap) || 0, qc: Number(qc) || 0, hpp: Number(hpp) || b.hpp_aset, tangga: tanggaBerlaku };
+  const hppAlat = Number(hpp) || b.hpp_aset;
+  const a: Angka = { reagen: reagen === "" ? null : Number(reagen), tetap: (Number(tetap) || 0) + (Number(servis) || 0), qc: Number(qc) || 0,
+    hpp: hppAlat == null ? null : hppAlat + (Number(inst) || 0), tangga: tanggaBerlaku };
   const volU = Number(vol) || b.volume;
   const harga = Number(pmin) || b.rupiah_per_tes;
   const zonaBaris: [Zona, number][] = [["am", p.gpm_am], ["hod", p.gpm_hod], ["forum", p.gpm_forum]];
@@ -489,7 +498,19 @@ function DetailModel({ b, p, izin, onClose, onBerubah }: { b: Baris; p: Param; i
             <div className="space-y-3 rounded-md border p-3">
               <h3 className="text-muted-foreground text-xs font-semibold uppercase">Angka Finance {izin.angka ? "" : "(baca saja)"}</h3>
               <div className="grid grid-cols-2 gap-3">
-                <Isian label={`HPP standar (kosong = aset tetap ${rpJt(b.hpp_aset)})`} v={hpp} set={setHpp} step="100000" off={!izin.angka} />
+                <div className="col-span-2 grid gap-1">
+                  <Label className="text-xs">Status alat</Label>
+                  <select className="border-input bg-background h-8 rounded-md border px-2 text-sm disabled:opacity-50" value={status} disabled={!izin.angka}
+                    onChange={(e) => setStatus(e.target.value as "" | "beli" | "gratis")}>
+                    <option value="">— belum ditandai —</option>
+                    <option value="beli">Dibeli WRG</option>
+                    <option value="gratis">Gratis dari principal</option>
+                  </select>
+                  {status === "gratis" && <p className="text-muted-foreground text-xs">Bottom standar = harga principal alat (isi di HPP standar) + instalasi; Bottom real = instalasi saja. Servis ikut keduanya.</p>}
+                </div>
+                <Isian label={status === "gratis" ? "HPP standar = harga principal alat" : `HPP standar (kosong = aset tetap ${rpJt(b.hpp_aset)})`} v={hpp} set={setHpp} step="100000" off={!izin.angka} />
+                <Isian label="Biaya instalasi per unit (sekali, Rp)" v={inst} set={setInst} step="100000" off={!izin.angka} />
+                <Isian label="Biaya servis per unit per bulan (Rp)" v={servis} set={setServis} step="10000" off={!izin.angka} />
                 <Isian label={`Reagen per ${satuan} (Rp)`} v={reagen} set={setReagen} step="100" off={!izin.angka} />
                 <Isian label="Reagen tetap per bulan — kalibrasi dsb. (Rp)" v={tetap} set={setTetap} step="10000" off={!izin.angka} />
                 <Isian label="QC per bulan (Rp)" v={qc} set={setQc} step="10000" off={!izin.angka} />
@@ -500,6 +521,7 @@ function DetailModel({ b, p, izin, onClose, onBerubah }: { b: Baris; p: Param; i
                 <Button size="sm" variant="outline" disabled={sibuk} onClick={() => simpan("angka", {
                   model_key: b.model_key, hpp_standar: hpp || null, biaya_per_tes: reagen === "" ? null : Number(reagen),
                   biaya_tetap_bulan: Number(tetap) || 0, qc_bulan: Number(qc) || 0, harga_pasar_min: pmin || null, harga_pasar_max: pmax || null,
+                  status_alat: status || null, biaya_instalasi: inst === "" ? null : Number(inst), biaya_servis_bulan: servis === "" ? null : Number(servis),
                   sumber: "isian Finance", keyakinan: "High",
                 }, "Angka Finance tersimpan.")}>Simpan angka</Button>
               )}
@@ -580,18 +602,19 @@ function RealBottom({ b, izin }: { b: Baris; izin: Izin }) {
   const m = r?.model.find((x) => x.model_key === b.model_key);
   return (
     <div className="space-y-2 rounded-md border border-violet-500/40 bg-violet-500/5 p-3">
-      <h3 className="text-xs font-semibold uppercase text-violet-700 dark:text-violet-400">Real bottom — khusus Direktur</h3>
+      <h3 className="text-xs font-semibold uppercase text-violet-700 dark:text-violet-400">Real bottom — khusus Komite KSO &amp; Direktur</h3>
       <p className="text-muted-foreground text-xs">Tidak dibuka ke Forum maupun AM; tidak dikirim lewat WhatsApp dan tidak masuk risalah. Ditinjau tiap 3 bulan.</p>
       {err && <p className="text-destructive text-sm">{err}</p>}
       {izin.realLihat && m && !b.hd && (
-        <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-          <div><div className="text-muted-foreground text-xs">HPP real</div><b className="tabular-nums">{rpJt(m.hpp_real)}</b></div>
+        <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
+          <div><div className="text-muted-foreground text-xs">HPP real{m.alat_gratis ? " (alat gratis)" : ""}</div><b className="tabular-nums">{rpJt(m.hpp_real)}</b></div>
+          <div><div className="text-muted-foreground text-xs">Reagen real / {b.hd ? "tindakan" : "tes"}</div><b className="tabular-nums">{angka(m.reagen_real ?? null)}</b></div>
           <div><div className="text-muted-foreground text-xs">QC real / bln</div><b className="tabular-nums">{angka(m.qc_real)}</b></div>
           <div><div className="text-muted-foreground text-xs">GPM real</div><b className="tabular-nums">{persen(m.gpm)}</b></div>
           <div><div className="text-muted-foreground text-xs">Real bottom @ Forum</div><b className="tabular-nums">{angka(m.bottom)}</b></div>
         </div>
       )}
-      {izin.realLihat && !m && <p className="text-muted-foreground text-xs">Belum ada dukungan yang berlaku untuk model ini — real bottom = bottom standar.</p>}
+      {izin.realLihat && !m && <p className="text-muted-foreground text-xs">Tidak ada dukungan berlaku, alat bukan gratis principal, dan reagen tanpa barang bonus — real bottom = bottom standar.</p>}
       {dukungan.length > 0 && (
         <ul className="space-y-1 text-sm">
           {dukungan.map((d) => (

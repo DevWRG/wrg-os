@@ -14,6 +14,8 @@ export interface BarisOtomatis {
   biaya_tangga?: { per_tes: number; min_bulan: number }[];
   /** keterangan sumber (ikut tersimpan di kolom sumber) */
   rincian?: string;
+  /** 348: versi real — barang bonus principal ikut dihitung (khusus Bottom real Komite & Direktur). */
+  biaya_per_tes_real?: number; biaya_tetap_harian_real?: number; biaya_tangga_real?: { per_tes: number; min_bulan: number }[];
 }
 export interface HasilOtomatis { baris: BarisOtomatis[]; kurang: { alat: string; reagen: string[] }[] }
 
@@ -64,6 +66,8 @@ export interface MixKk {
   analyzer: string; parameter: string; sku: string; tesPerKemasan: number; kit12bln: number; hpp: number | null;
   /** 348: 'rata-rata beli 12 bln' / 'harga principal' / 'HPP average Finance'. */
   sumber?: string | null;
+  /** 348: HPP dengan barang bonus principal dihitung. */
+  hppReal?: number | null;
 }
 
 /** Batch per hari bawaan Simulator (kk-panel: kosong = 5 sesi). */
@@ -190,4 +194,31 @@ export function biayaOtomatis(b: { analyzers: KsoAnalyzer[]; hariKerja: number; 
   const h = [biayaOtomatisHemato(b.analyzers, b.hariKerja), biayaOtomatisKk(b.analyzers, b.mixKk ?? [], b.hariKerja),
     biayaOtomatisBg(b.analyzers), biayaOtomatisElektro(b.analyzers, b.hariKerja)];
   return { baris: h.flatMap((x) => x.baris), kurang: h.flatMap((x) => x.kurang) };
+}
+
+/** 348: bahan hitung ulang dari API — `hargaReal[analyzer][kode reagen]` = HPP dengan barang bonus principal dihitung. */
+export interface BahanOtomatis { analyzers: KsoAnalyzer[]; hariKerja: number; mixKk?: MixKk[]; hargaReal?: Record<string, Record<string, number>> }
+
+/**
+ * 348 (keputusan Direktur Des 2026): biaya standar (bonus tidak dihitung) + versi real (bonus ikut dihitung) sekaligus.
+ * Real = rumus yang sama dengan harga beli real; disimpan berdampingan, tampil hanya untuk Komite & Direktur.
+ */
+export function biayaOtomatisDenganReal(b: BahanOtomatis): HasilOtomatis {
+  const standar = biayaOtomatis(b);
+  const analyzers = b.analyzers.map((a) => ({
+    ...a,
+    reagents: a.reagents.map((r) => {
+      const x = b.hargaReal?.[a.kode]?.[r.kode];
+      return x != null ? { ...r, hargaBeli: x } : r;
+    }),
+  }));
+  const mixKk = (b.mixKk ?? []).map((m) => (m.hppReal != null ? { ...m, hpp: m.hppReal } : m));
+  const real = new Map(biayaOtomatis({ analyzers, hariKerja: b.hariKerja, mixKk }).baris.map((x) => [x.model_key, x]));
+  return {
+    kurang: standar.kurang,
+    baris: standar.baris.map((x) => {
+      const r = real.get(x.model_key);
+      return r ? { ...x, biaya_per_tes_real: r.biaya_per_tes, biaya_tetap_harian_real: r.biaya_tetap_harian, ...(r.biaya_tangga ? { biaya_tangga_real: r.biaya_tangga } : {}) } : x;
+    }),
+  };
 }

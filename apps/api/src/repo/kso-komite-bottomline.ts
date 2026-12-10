@@ -122,16 +122,26 @@ export function zona(g: number | null, z: Zona): KodeZona | null {
 }
 
 export interface Dukungan { jenis_dukungan: "promo" | "prinsipal" | "qc_gratis"; beli_x: number | null; gratis_y: number | null }
-/** Angka real bottom: promo beli X gratis Y → HPP × X/(X+Y) (ambil yang paling murah); prinsipal → HPP 0; QC gratis → QC 0. */
-export function angkaReal(a: Angka, dukungan: Dukungan[]): Angka {
+
+/** 348: isian Bottom real per model (kso_bottomline_biaya) — alat gratis principal & reagen dengan bonus dihitung. */
+export interface IsianReal { gratis?: boolean; instalasi?: number; reagen?: number | null; tetap?: number | null; tangga?: Kemasan[] | null }
+
+/**
+ * Angka real bottom: promo beli X gratis Y → HPP × X/(X+Y) (ambil yang paling murah); QC gratis → QC 0.
+ * 348 (keputusan Direktur Des 2026): alat gratis dari principal (status_alat 'gratis' atau dukungan 'prinsipal') → HPP alat
+ * = biaya instalasi saja (Rp0 bila belum diisi); reagen real (barang bonus principal ikut dihitung) menggantikan reagen standar
+ * bila sudah dihitung.
+ */
+export function angkaReal(a: Angka, dukungan: Dukungan[], r: IsianReal = {}): Angka {
   let hpp = a.hpp, qc = a.qc;
   for (const d of dukungan) {
-    if (d.jenis_dukungan === "prinsipal") hpp = 0;
-    else if (d.jenis_dukungan === "qc_gratis") qc = 0;
+    if (d.jenis_dukungan === "qc_gratis") qc = 0;
     else if (d.jenis_dukungan === "promo" && hpp != null && d.beli_x && d.gratis_y)
       hpp = Math.min(hpp, (a.hpp ?? 0) * (d.beli_x / (d.beli_x + d.gratis_y)));
   }
-  return { ...a, hpp, qc };
+  if (r.gratis || dukungan.some((d) => d.jenis_dukungan === "prinsipal")) hpp = r.instalasi ?? 0;
+  const reagen = r.reagen != null ? { reagen: r.reagen, tetap: r.tetap ?? a.tetap, tangga: r.tangga ?? a.tangga } : {};
+  return { ...a, hpp, qc, ...reagen };
 }
 
 /** Titik volume peta GPM & sensitivitas. */
@@ -184,10 +194,33 @@ async function bacaParam(): Promise<Param & { diubah_at: string | null }> {
 }
 
 /** Angka satu model. Reagen tetap: harian × hari kerja (281, biaya dari Price Book) bila ada, kalau tidak per bulan. */
-const angkaDari = (m: Record<string, unknown>, hariKerja: number): Angka => ({
+/** 348: isian per model di luar kso_bottomline_model_v — status alat, instalasi, servis, reagen real. */
+interface Ekstra {
+  status_alat: "beli" | "gratis" | null; biaya_instalasi: number | null; biaya_servis_bulan: number | null;
+  biaya_per_tes_real: number | null; biaya_tetap_harian_real: number | null; biaya_tangga_real: unknown;
+}
+async function bacaEkstra(sql = db()): Promise<Map<string, Ekstra>> {
+  const rows = await sql`SELECT model_key, status_alat, biaya_instalasi, biaya_servis_bulan, biaya_per_tes_real, biaya_tetap_harian_real, biaya_tangga_real
+                           FROM kso_bottomline_biaya`.catch(() => []);
+  return new Map(rows.map((r) => [String(r.model_key), {
+    status_alat: (r.status_alat as Ekstra["status_alat"]) ?? null, biaya_instalasi: n(r.biaya_instalasi), biaya_servis_bulan: n(r.biaya_servis_bulan),
+    biaya_per_tes_real: n(r.biaya_per_tes_real), biaya_tetap_harian_real: n(r.biaya_tetap_harian_real), biaya_tangga_real: r.biaya_tangga_real,
+  }]));
+}
+
+/** Angka standar satu model. 348: HPP alat + biaya instalasi; biaya tetap + servis per bulan. */
+const angkaDari = (m: Record<string, unknown>, hariKerja: number, e?: Ekstra): Angka => ({
   reagen: n(m.biaya_per_tes),
-  tetap: n(m.biaya_tetap_harian) != null ? n(m.biaya_tetap_harian)! * hariKerja : n(m.biaya_tetap_bulan) ?? 0,
-  qc: n(m.qc_bulan) ?? 0, hpp: n(m.hpp), tangga: tanggaDari(m.biaya_tangga),
+  tetap: (n(m.biaya_tetap_harian) != null ? n(m.biaya_tetap_harian)! * hariKerja : n(m.biaya_tetap_bulan) ?? 0) + (e?.biaya_servis_bulan ?? 0),
+  qc: n(m.qc_bulan) ?? 0, hpp: n(m.hpp) == null ? null : n(m.hpp)! + (e?.biaya_instalasi ?? 0), tangga: tanggaDari(m.biaya_tangga),
+});
+
+/** 348: isian real dari Ekstra — reagen real hanya bila sudah dihitung tombol hitung ulang (sumber otomatis). */
+const isianReal = (e: Ekstra | undefined, hariKerja: number): IsianReal => ({
+  gratis: e?.status_alat === "gratis", instalasi: e?.biaya_instalasi ?? 0,
+  reagen: e?.biaya_per_tes_real ?? null,
+  tetap: e?.biaya_tetap_harian_real != null ? e.biaya_tetap_harian_real * hariKerja + (e.biaya_servis_bulan ?? 0) : null,
+  tangga: tanggaDari(e?.biaya_tangga_real),
 });
 
 /** biaya_tangga jsonb [{per_tes, min_bulan}] → Kemasan[] (284); rusak/kosong → null. */
@@ -218,13 +251,14 @@ export async function bacaBottomLine(userId: string) {
   const iz = await izin(userId);
   const sql = db();
   const p = await bacaParam();
-  const [models, kep, units, jenis] = await Promise.all([
+  const [models, kep, units, jenis, ekstra] = await Promise.all([
     sql`SELECT * FROM kso_bottomline_model_v ORDER BY kelompok, unit DESC, model`,
     sql`SELECT k.*, k.diputus_at::text AS diputus_at, u.name AS diputus_nama
           FROM kso_bottomline_keputusan k LEFT JOIN app_user u ON u.id::text = k.diputus_oleh`,
     sql`SELECT model_key, faskes, skema, bulan_aktif, omzet_12, hpp_sn, account_id IS NULL AS tanpa_faskes
           FROM kso_bottomline_unit_v ORDER BY model_key, omzet_12 DESC NULLS LAST`,
     sql`SELECT jenis, kelompok, satuan, rupiah_per_tes_manual, margin_kotor FROM kso_bottomline_jenis ORDER BY kelompok, jenis`,
+    bacaEkstra(sql),
   ]);
   const kepMap = new Map(kep.map((r) => [String(r.model_key), r]));
   const unitMap = new Map<string, unknown[]>();
@@ -241,7 +275,8 @@ export async function bacaBottomLine(userId: string) {
   const baris = models.map((m) => {
     const key = String(m.model_key);
     const d = kepMap.get(key);
-    const a = angkaDari(m, p.hariKerja);
+    const e = ekstra.get(key);
+    const a = angkaDari(m, p.hariKerja, e);
     const hd = m.satuan === "tindakan";
     const rpt = n(m.rupiah_per_tes), volHist = n(m.volume);
     const volAcuan = n(d?.volume) ?? volHist;
@@ -256,8 +291,11 @@ export async function bacaBottomLine(userId: string) {
       omzet_12: n(m.omzet_12), omzet_unit_bln: n(m.omzet_unit_bln),
       hpp: a.hpp, hpp_aset: n(m.hpp_aset), hpp_tgl: m.hpp_tgl ? String(m.hpp_tgl).slice(0, 10) : null, hpp_median: n(m.hpp_median),
       hpp_sumber: m.hpp_sumber, unit_ber_hpp: Number(m.unit_ber_hpp),
+      // 348: HPP alat dari model_v (tanpa instalasi) + isian status/instalasi/servis untuk form Finance
+      hpp_alat: n(m.hpp), status_alat: e?.status_alat ?? null, biaya_instalasi: e?.biaya_instalasi ?? null, biaya_servis_bulan: e?.biaya_servis_bulan ?? null,
       rupiah_per_tes: rpt, rupiah_per_tes_sumber: m.rupiah_per_tes_sumber, volume: volHist, volume_acuan: volAcuan,
-      biaya_per_tes: a.reagen, biaya_tetap_bulan: a.tetap, qc_bulan: a.qc, biaya_tangga: a.tangga ?? null,
+      // biaya_tetap_bulan = reagen tetap (tanpa servis 348 — servis punya kolom sendiri di form)
+      biaya_per_tes: a.reagen, biaya_tetap_bulan: a.tetap - (e?.biaya_servis_bulan ?? 0), qc_bulan: a.qc, biaya_tangga: a.tangga ?? null,
       biaya_sumber: m.biaya_sumber, biaya_keyakinan: m.biaya_keyakinan,
       harga_pasar_min: n(m.harga_pasar_min), harga_pasar_max: n(m.harga_pasar_max), harga_acuan: harga,
       harga_acuan_sumber: n(m.harga_pasar_min) != null ? "harga pasar terendah" : rpt != null ? "realisasi OS" : null,
@@ -285,7 +323,7 @@ export async function bacaBottomLine(userId: string) {
 /** Real bottom — HANYA fitur kso-komite-bottomline-real (lihat). Dukungan berlaku hari ini (WIB). */
 export async function bacaReal(userId: string) {
   const iz = await izin(userId);
-  if (!iz.realLihat && !iz.realCatat) throw new GalatKso(403, "Real bottom hanya untuk Direktur.");
+  if (!iz.realLihat && !iz.realCatat) throw new GalatKso(403, "Real bottom hanya untuk Komite KSO & Direktur.");
   const sql = db();
   const dukungan = await sql`
     SELECT d.id, d.model_key, d.jenis_dukungan, d.beli_x, d.gratis_y, d.berlaku_mulai::text AS berlaku_mulai,
@@ -297,9 +335,10 @@ export async function bacaReal(userId: string) {
   // pencatat tanpa hak lihat (mis. Finance) hanya melihat daftar dukungan, bukan angka real bottom
   if (!iz.realLihat) return { izin: { realLihat: false, realCatat: iz.realCatat }, dukungan, model: [] };
   const p = await bacaParam();
-  const [models, kep] = await Promise.all([
+  const [models, kep, ekstra] = await Promise.all([
     sql`SELECT * FROM kso_bottomline_model_v`,
     sql`SELECT model_key, volume FROM kso_bottomline_keputusan`,
+    bacaEkstra(sql),
   ]);
   const volKep = new Map(kep.map((r) => [String(r.model_key), n(r.volume)]));
   const perModel = new Map<string, Dukungan[]>();
@@ -308,11 +347,16 @@ export async function bacaReal(userId: string) {
     const key = String(d.model_key);
     (perModel.get(key) ?? perModel.set(key, []).get(key)!).push(d as unknown as Dukungan);
   }
-  const model = models.filter((m) => perModel.has(String(m.model_key))).map((m) => {
+  // 348: model ber-real = ada dukungan berlaku, alat gratis principal, atau reagen real (bonus) berbeda dari standar
+  const beda = (m: Record<string, unknown>, e?: Ekstra) =>
+    e?.status_alat === "gratis" || (e?.biaya_per_tes_real != null && n(m.biaya_per_tes) != null && Math.abs(e.biaya_per_tes_real - n(m.biaya_per_tes)!) >= 0.01);
+  const model = models.filter((m) => perModel.has(String(m.model_key)) || beda(m, ekstra.get(String(m.model_key)))).map((m) => {
     const key = String(m.model_key);
-    const real = angkaReal(angkaDari(m, p.hariKerja), perModel.get(key)!);
+    const e = ekstra.get(key);
+    const real = angkaReal(angkaDari(m, p.hariKerja, e), perModel.get(key) ?? [], isianReal(e, p.hariKerja));
     const vol = volKep.get(key) ?? n(m.volume);
-    return { model_key: key, model: m.model, hpp_real: real.hpp, qc_real: real.qc, ...turunan(real, hargaAcuan(m), vol, p, m.satuan === "tindakan") };
+    return { model_key: key, model: m.model, hpp_real: real.hpp, qc_real: real.qc, reagen_real: real.reagen, alat_gratis: e?.status_alat === "gratis",
+      ...turunan(real, hargaAcuan(m), vol, p, m.satuan === "tindakan") };
   });
   return { izin: { realLihat: true, realCatat: iz.realCatat }, dukungan, model };
 }
@@ -371,7 +415,8 @@ export async function simpanKeputusan(userId: string, b: Record<string, unknown>
   const catatan = typeof b.catatan === "string" ? b.catatan.trim().slice(0, 1000) : "";
   const m = await modelAda(key);
   const p = await bacaParam();
-  const bottom = m.satuan === "tindakan" ? null : hargaMin(angkaDari(m, p.hariKerja), volume ?? n(m.volume), p.zona.forum, p.tenor);
+  const e = (await bacaEkstra()).get(key);
+  const bottom = m.satuan === "tindakan" ? null : hargaMin(angkaDari(m, p.hariKerja, e), volume ?? n(m.volume), p.zona.forum, p.tenor);
   const isi = { volume, lantai_final: lantaiFinal, lantai_hitung: bottom == null ? null : Math.round(bottom), keputusan, catatan };
   return db().begin(async (tx) => {
     // hpp & k (model lantai lama, 256) dikosongkan: HPP sekarang milik Finance (angka), K tak dipakai
@@ -399,6 +444,10 @@ export async function simpanAngka(userId: string, b: Record<string, unknown>) {
     harga_pasar_max: angka(b.harga_pasar_max, "Harga pasar tertinggi"),
     keyakinan: ["High", "Med", "Low"].includes(String(b.keyakinan)) ? String(b.keyakinan) : null,
     sumber: typeof b.sumber === "string" && b.sumber.trim() ? b.sumber.trim().slice(0, 300) : "isian Finance",
+    // 348: status alat (beli / gratis principal), biaya instalasi (sekali) & servis per bulan
+    status_alat: b.status_alat === "beli" || b.status_alat === "gratis" ? b.status_alat : null,
+    biaya_instalasi: angka(b.biaya_instalasi, "Biaya instalasi", { boleh0: true }),
+    biaya_servis_bulan: angka(b.biaya_servis_bulan, "Biaya servis per bulan", { boleh0: true }),
   };
   if (isi.harga_pasar_min != null && isi.harga_pasar_max != null && isi.harga_pasar_max < isi.harga_pasar_min)
     throw new GalatKso(400, "Harga pasar tertinggi tidak boleh di bawah yang terendah.");
@@ -408,10 +457,13 @@ export async function simpanAngka(userId: string, b: Record<string, unknown>) {
     AND abs(coalesce(kso_bottomline_biaya.biaya_tetap_harian * ${(await bacaParam()).hariKerja}, 0) - coalesce(excluded.biaya_tetap_bulan, 0)) < 1`;
   return sql.begin(async (tx) => {
     await tx`INSERT INTO kso_bottomline_biaya (model_key, hpp_standar, biaya_per_tes, biaya_tetap_bulan, qc_bulan,
-                                               harga_pasar_min, harga_pasar_max, sumber, keyakinan, diubah_oleh)
+                                               harga_pasar_min, harga_pasar_max, sumber, keyakinan, diubah_oleh,
+                                               status_alat, biaya_instalasi, biaya_servis_bulan)
              VALUES (${key}, ${isi.hpp_standar}, ${isi.biaya_per_tes}, ${isi.biaya_tetap_bulan}, ${isi.qc_bulan},
-                     ${isi.harga_pasar_min}, ${isi.harga_pasar_max}, ${isi.sumber}, ${isi.keyakinan}, ${u.id})
+                     ${isi.harga_pasar_min}, ${isi.harga_pasar_max}, ${isi.sumber}, ${isi.keyakinan}, ${u.id},
+                     ${isi.status_alat}, ${isi.biaya_instalasi}, ${isi.biaya_servis_bulan})
              ON CONFLICT (model_key) DO UPDATE SET hpp_standar = excluded.hpp_standar, biaya_per_tes = excluded.biaya_per_tes,
+               status_alat = excluded.status_alat, biaya_instalasi = excluded.biaya_instalasi, biaya_servis_bulan = excluded.biaya_servis_bulan,
                biaya_tetap_bulan = excluded.biaya_tetap_bulan, qc_bulan = excluded.qc_bulan,
                harga_pasar_min = excluded.harga_pasar_min, harga_pasar_max = excluded.harga_pasar_max,
                keyakinan = excluded.keyakinan, diubah_oleh = excluded.diubah_oleh, diubah_at = now(),
@@ -419,7 +471,11 @@ export async function simpanAngka(userId: string, b: Record<string, unknown>) {
                -- simpan HPP/harga pasar saja (biaya sama) → hitungan otomatis & sumbernya tetap
                sumber = CASE WHEN ${otomatisTetap} THEN kso_bottomline_biaya.sumber ELSE excluded.sumber END,
                biaya_tetap_harian = CASE WHEN ${otomatisTetap} THEN kso_bottomline_biaya.biaya_tetap_harian END,
-               biaya_tangga = CASE WHEN ${otomatisTetap} THEN kso_bottomline_biaya.biaya_tangga END`;
+               biaya_tangga = CASE WHEN ${otomatisTetap} THEN kso_bottomline_biaya.biaya_tangga END,
+               -- 348: reagen real hanya sah bersama hitungan otomatis standarnya; isian tangan → real ikut standar
+               biaya_per_tes_real = CASE WHEN ${otomatisTetap} THEN kso_bottomline_biaya.biaya_per_tes_real END,
+               biaya_tetap_harian_real = CASE WHEN ${otomatisTetap} THEN kso_bottomline_biaya.biaya_tetap_harian_real END,
+               biaya_tangga_real = CASE WHEN ${otomatisTetap} THEN kso_bottomline_biaya.biaya_tangga_real END`;
     await tx`INSERT INTO kso_bottomline_log (jenis_ubah, kunci, isi, oleh) VALUES ('angka', ${key}, ${tx.json(isi)}, ${u.id})`;
     return { ok: true };
   });
@@ -528,19 +584,20 @@ export async function bacaPortofolio(userId: string) {
   await izin(userId);
   const sql = db();
   const p = await bacaParam();
-  const [models, rows] = await Promise.all([
+  const [models, rows, ekstra] = await Promise.all([
     sql`SELECT model_key, satuan, rupiah_per_tes, biaya_per_tes, biaya_tetap_bulan, biaya_tetap_harian, biaya_tangga, qc_bulan, hpp FROM kso_bottomline_model_v`,
     sql`SELECT asset_id::text, account_id::text, faskes, sn_key, skema, jenis, model, model_key, mulai::text, cabang, am_nama,
                bulan_1::text, bulan_2::text, bulan_3::text, omzet_1::float8, omzet_2::float8, omzet_3::float8,
                omzet_terakhir::text, piutang_hari::int, piutang_nilai::float8
           FROM kso_portofolio_unit_v ORDER BY faskes NULLS LAST, model`,
+    bacaEkstra(sql),
   ]);
   const mod = new Map(models.map((m) => [String(m.model_key), m]));
   const hariIni = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Jakarta" }));
   let gpmTersedia = 0;
   const unit = rows.map((r) => {
     const m = mod.get(String(r.model_key)) ?? {};
-    const a = angkaDari(m as Record<string, unknown>, p.hariKerja);
+    const a = angkaDari(m as Record<string, unknown>, p.hariKerja, ekstra.get(String(r.model_key)));
     const hd = String((m as Record<string, unknown>).satuan ?? "tes") !== "tes";
     const h = nilaiUnitPortofolio(
       { account_id: r.account_id as string | null, mulai: r.mulai as string | null, omzet: [n(r.omzet_1), n(r.omzet_2), n(r.omzet_3)],
@@ -582,18 +639,23 @@ const KATEGORI_OTOMATIS = new Set(["HEMATO", "CC", "BG", "ELEKTRO"]);
 export async function bacaBahanOtomatis(userId: string) {
   await wajib(userId, "angka", "Hanya Finance (centang ubah angka Bottom Line) yang menghitung ulang biaya.");
   const sql = db();
-  const [m, p, mix] = await Promise.all([
+  const [m, p, mix, real] = await Promise.all([
     ksoMaster(), bacaParam(),
     sql`SELECT analyzer, parameter, sku_kode, tes_per_kemasan::float8 AS tes_per_kemasan, kit_12bln::float8 AS kit_12bln, hpp::float8 AS hpp,
-               hpp_sumber
+               hpp_sumber, hpp_real::float8 AS hpp_real
           FROM kso_parameter_mix_v ORDER BY analyzer, parameter, sku_kode`.catch(() => []),
+    // 348: harga reagen versi real (barang bonus principal ikut dihitung) — bahan Bottom real
+    sql`SELECT h.analyzer, h.kode, h.hpp_real::float8 AS hpp_real FROM kso_reagent_hpp_v h WHERE h.hpp_real IS NOT NULL`.catch(() => []),
   ]);
+  const hargaReal: Record<string, Record<string, number>> = {};
+  for (const r of real) (hargaReal[String(r.analyzer)] ??= {})[String(r.kode)] = Number(r.hpp_real);
   return {
     hariKerja: p.hariKerja,
     analyzers: m.analyzers.filter((a) => KATEGORI_OTOMATIS.has(a.kategori) && a.modelKey),
     mixKk: mix.map((r) => ({ analyzer: String(r.analyzer), parameter: String(r.parameter), sku: String(r.sku_kode),
       tesPerKemasan: n(r.tes_per_kemasan) ?? 0, kit12bln: n(r.kit_12bln) ?? 0, hpp: n(r.hpp),
-      sumber: (r.hpp_sumber as string | null) ?? null })),
+      sumber: (r.hpp_sumber as string | null) ?? null, hppReal: n(r.hpp_real) })),
+    hargaReal,
   };
 }
 
@@ -643,15 +705,22 @@ export async function simpanBiayaOtomatis(userId: string, b: Record<string, unkn
       if (Array.isArray(r.biaya_tangga) && (!tangga || tangga.length !== r.biaya_tangga.length || tangga.length > 10))
         throw new GalatKso(400, "Pilihan kemasan tidak sah.");
       const rincian = typeof r.rincian === "string" && r.rincian.trim() ? ` — ${r.rincian.trim().slice(0, 160)}` : "";
+      // 348: versi real (barang bonus principal dihitung); kosong = sama dengan standar
+      const reagenReal = angka(r.biaya_per_tes_real, "Reagen per tes (real)", { boleh0: true });
+      const harianReal = angka(r.biaya_tetap_harian_real, "Reagen harian (real)", { boleh0: true });
+      const tanggaReal = Array.isArray(r.biaya_tangga_real) ? tanggaDari(r.biaya_tangga_real) : null;
       if (!key || reagen == null) continue;
       if (!adaModel.has(key)) { dilewati.push(key); continue; }
       const hasil = await tx`
-        INSERT INTO kso_bottomline_biaya (model_key, biaya_per_tes, biaya_tetap_harian, biaya_tetap_bulan, biaya_tangga, sumber, keyakinan, diubah_oleh)
+        INSERT INTO kso_bottomline_biaya (model_key, biaya_per_tes, biaya_tetap_harian, biaya_tetap_bulan, biaya_tangga, sumber, keyakinan, diubah_oleh,
+                                          biaya_per_tes_real, biaya_tetap_harian_real, biaya_tangga_real)
         VALUES (${key}, ${reagen}, ${harian}, ${Math.round(harian * p.hariKerja)},
                 ${tangga ? tx.json(tangga.map((x) => ({ per_tes: x.perTes, min_bulan: x.minBulan }))) : null},
-                ${SUMBER_OTOMATIS + rincian}, 'Med', ${u.id})
+                ${SUMBER_OTOMATIS + rincian}, 'Med', ${u.id},
+                ${reagenReal}, ${harianReal}, ${tanggaReal ? tx.json(tanggaReal.map((x) => ({ per_tes: x.perTes, min_bulan: x.minBulan }))) : null})
         ON CONFLICT (model_key) DO UPDATE SET biaya_per_tes = excluded.biaya_per_tes, biaya_tetap_harian = excluded.biaya_tetap_harian,
-          biaya_tangga = excluded.biaya_tangga,
+          biaya_tangga = excluded.biaya_tangga, biaya_per_tes_real = excluded.biaya_per_tes_real,
+          biaya_tetap_harian_real = excluded.biaya_tetap_harian_real, biaya_tangga_real = excluded.biaya_tangga_real,
           biaya_tetap_bulan = excluded.biaya_tetap_bulan, sumber = excluded.sumber, keyakinan = excluded.keyakinan,
           diubah_oleh = excluded.diubah_oleh, diubah_at = now()
         WHERE kso_bottomline_biaya.biaya_per_tes IS NULL OR kso_bottomline_biaya.sumber IS NULL
