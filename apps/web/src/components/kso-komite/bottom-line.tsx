@@ -289,8 +289,8 @@ function Parameter({ p, boleh, onBerubah }: { p: Param; boleh: boolean; onBeruba
   );
 }
 
-// 281 — Finance: biaya reagen dari rumus Simulator KSO × harga beli (330: rata-rata beli 12 bulan, fallback HPP
-// Price Book). Reagen per tes +
+// 281 — Finance: biaya reagen dari rumus Simulator KSO × harga beli (348: rata-rata beli 12 bulan → harga principal →
+// HPP average Finance → isian Finance; sama dengan Simulator). Reagen per tes +
 // reagen harian (startup/shutdown) disimpan; bottom per tes lalu ikut test/bulan, hari kerja, dan masa KSO.
 // Model yang biayanya diisi tangan Finance tidak ditimpa (API).
 function HitungPriceBook({ onBerubah }: { onBerubah: () => void }) {
@@ -313,7 +313,7 @@ function HitungPriceBook({ onBerubah }: { onBerubah: () => void }) {
   };
   return (
     <div className="bg-card flex flex-wrap items-center gap-3 rounded-lg border p-3 text-xs">
-      <span className="text-muted-foreground">Biaya reagen = rumus Simulator KSO × HPP rata-rata pembelian 12 bulan (faktur pembelian Accurate; barang yang tak dibeli 12 bulan terakhir memakai HPP Price Book) — hematologi (reagen per tes + harian), kimia klinik (campuran tes riil dari kiriman reagen 12 bulan + detergent), blood gas (cartridge, residu terbuang dihitung), elektrolit DN-X6 (paket cartridge). Imunologi (CLIA) diisi manual — sebagian besar reagennya belum ada di Price Book.</span>
+      <span className="text-muted-foreground">Biaya reagen = rumus Simulator KSO × HPP rata-rata pembelian 12 bulan (faktur pembelian Accurate; barang yang tak dibeli 12 bulan terakhir memakai harga principal Setup Harga, lalu HPP average Finance, lalu isian Finance — urutan yang sama dengan Simulator KSO) — hematologi (reagen per tes + harian), kimia klinik (campuran tes riil dari kiriman reagen 12 bulan + detergent), blood gas (cartridge, residu terbuang dihitung), elektrolit DN-X6 (paket cartridge). Imunologi (CLIA) diisi manual — sebagian besar reagennya belum ada di Price Book.</span>
       <Button size="sm" onClick={jalan} disabled={sibuk}>{sibuk ? "Menghitung…" : "Hitung ulang biaya"}</Button>
       <Button size="sm" variant="soft" onClick={() => setRincian((x) => !x)}>{rincian ? "Tutup rincian harga beli" : "Rincian harga beli"}</Button>
       {pesan && <span>{pesan}</span>}
@@ -323,7 +323,7 @@ function HitungPriceBook({ onBerubah }: { onBerubah: () => void }) {
 }
 
 // 330 — rincian harga beli per barang yang dipakai tombol di atas: HPP rata-rata pembelian 12 bulan (faktur
-// pembelian Accurate) atau fallback HPP Price Book bila barang tak dibeli 12 bulan terakhir. Selisih terhadap
+// pembelian Accurate) atau cadangan (348: harga principal → HPP average Finance → isian Finance). Selisih terhadap
 // Price Book ditampilkan supaya satuan yang keliru (mis. beli per set, Price Book per botol) cepat ketahuan.
 interface BarisHargaBeli {
   kunci: string; alat: string; barang: string | null; nama: string; hpp: number | null; hpp_pb: number | null;
@@ -353,7 +353,7 @@ function RincianHargaBeli() {
     { id: "hpp", header: "HPP dipakai", align: "right", sortable: true, searchable: false, accessor: (b) => b.hpp, cell: (b) => <span className="tabular-nums">{rp(b.hpp)}</span> },
     { id: "sumber", header: "Sumber", sortable: true, accessor: (b) => b.sumber ?? "—",
       cell: (b) => <div><div>{b.sumber ?? "—"}</div>{b.n_faktur != null && b.sumber?.startsWith("rata-rata") && <div className="text-muted-foreground text-xs">{b.n_faktur} faktur · {b.dari} s/d {b.sampai}</div>}</div> },
-    { id: "pb", header: "HPP Price Book", align: "right", sortable: true, searchable: false, accessor: (b) => b.hpp_pb, cell: (b) => <span className="tabular-nums">{rp(b.hpp_pb)}</span> },
+    { id: "pb", header: "Harga principal", align: "right", sortable: true, searchable: false, accessor: (b) => b.hpp_pb, cell: (b) => <span className="tabular-nums">{rp(b.hpp_pb)}</span> },
     { id: "selisih", header: "Selisih", align: "right", sortable: true, searchable: false, accessor: (b) => selisih(b),
       cell: (b) => { const s = selisih(b); return s == null || Math.abs(s) < 0.0005 ? "—" : (
         <span className={cn("tabular-nums", Math.abs(s) >= 0.3 && "text-destructive font-medium")}>{s > 0 ? "+" : ""}{(s * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%</span>); } },
@@ -362,7 +362,7 @@ function RincianHargaBeli() {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Rincian harga beli</CardTitle>
-        <CardDescription>HPP per kemasan yang dipakai hitung ulang. Rata-rata tertimbang faktur pembelian Accurate 12 bulan (sesudah diskon, tanpa baris harga titipan Rp1); barang yang tak dibeli memakai HPP Price Book. Selisih ≥ 30% ditandai merah — periksa satuannya.</CardDescription>
+        <CardDescription>HPP per kemasan yang dipakai hitung ulang. Rata-rata tertimbang faktur pembelian Accurate 12 bulan (sesudah diskon, tanpa baris harga titipan Rp1); barang yang tak dibeli memakai harga principal (Setup Harga), lalu HPP average Finance, lalu isian Finance. Selisih ≥ 30% ditandai merah — periksa satuannya.</CardDescription>
       </CardHeader>
       <CardContent>
         {galat ? <p className="text-destructive text-sm">{galat}</p>

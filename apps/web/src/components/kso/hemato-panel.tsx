@@ -12,7 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { AngkaField, AngkaMini, HeroBiaya, PilihanBaris, Stat, fmtNum, fmtRp } from "@/components/kso/shared";
+import { AngkaField, AngkaMini, HeroBiaya, PilihanBaris, Stat, TandaEstimasi, fmtNum, fmtRp } from "@/components/kso/shared";
 import { exportHemato } from "@/lib/kso/export-excel";
 import type { ExzMode } from "@/lib/kso/formula";
 import { hitungCapex, hitungHemato, nettOf, type KontrolInput } from "@/lib/kso/model";
@@ -449,7 +449,7 @@ export function HematoPanel({
                 const h = hargaNow[r.kode] ?? { price: 0, disc: 0 };
                 return (
                   <div key={r.kode} className="space-y-1.5">
-                    <div className="text-xs font-semibold">{r.nama}</div>
+                    <div className="text-xs font-semibold">{r.nama}{r.estimasi ? <TandaEstimasi title={r.hargaBeliSumber} /> : null}</div>
                     <div className="text-muted-foreground text-[11px]">{r.pack}</div>
                     <div className="grid grid-cols-[1fr_5rem] gap-2">
                       <AngkaField label="Harga / kemasan" value={h.price} onChange={(v) => updHarga(r.kode, { price: v })} prefix="Rp" />

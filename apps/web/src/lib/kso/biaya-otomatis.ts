@@ -1,5 +1,5 @@
-// F172 × F145 (migrasi 281) — biaya reagen Bottom Line Alat dari rumus Simulator KSO dengan harga beli =
-// HPP Price Book. Murni (tanpa React) supaya bisa diuji. Hanya hematologi: rumusnya memisah reagen per tes
+// F172 × F145 (migrasi 281) — biaya reagen Bottom Line Alat dari rumus Simulator KSO dengan harga beli master
+// (348: rata-rata faktur 12 bln → harga principal → HPP average Finance → isian Finance; tanpa estimasi). Murni (tanpa React) supaya bisa diuji. Hanya hematologi: rumusnya memisah reagen per tes
 // (siklus) dan reagen harian (startup/shutdown/probe) — yang harian dibagi volume harian, jadi bottom per tes
 // ikut test/bulan, hari kerja, dan masa KSO (Pedoman Komite KSO Forum v01).
 import { ccDetergent, elektroCost, hematoCost, perUnitOf } from "./formula";
@@ -33,7 +33,7 @@ function reagenDipakai(a: KsoAnalyzer, hariKerja: number): string[] {
 }
 
 /**
- * Hitung biaya per model Bottom Line. Alat yang salah satu reagennya belum punya harga beli (rata-rata beli / HPP Price Book)
+ * Hitung biaya per model Bottom Line. Alat yang salah satu reagennya belum punya harga beli (urutan sumber 348)
  * TIDAK dihitung — harga daftar akan membuat bottom 2–4× terlalu tinggi. Dua alat satu model → ambil yang
  * lebih mahal (bottom tak boleh terlalu rendah).
  */
@@ -62,7 +62,7 @@ export function biayaOtomatisHemato(analyzers: KsoAnalyzer[], hariKerja: number)
 /** Baris campuran tes riil per SKU (API kso_parameter_mix_v): kit reagen terkirim 12 bulan ke faskes yang memakai alat ini. */
 export interface MixKk {
   analyzer: string; parameter: string; sku: string; tesPerKemasan: number; kit12bln: number; hpp: number | null;
-  /** 330: 'rata-rata beli 12 bln' / 'Price Book'. */
+  /** 348: 'rata-rata beli 12 bln' / 'harga principal' / 'HPP average Finance'. */
   sumber?: string | null;
 }
 

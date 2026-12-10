@@ -291,6 +291,7 @@ export function XmPanel({
                 <HargaDiskon
                   key={r.kode}
                   label={`${r.nama}${r.pack ? ` — ${r.pack}` : ""}`}
+                  estimasi={r.estimasi ? r.hargaBeliSumber : null}
                   price={h.price} disc={h.disc}
                   onPrice={(v) => updHarga(r.kode, { price: v })}
                   onDisc={(v) => updHarga(r.kode, { disc: v })}

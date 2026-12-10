@@ -206,6 +206,8 @@ export interface ParamKk {
   custom: boolean;
   /** Baris kalibrator — overhead-nya dihitung per bulan, bukan per hari. */
   kalibrator: boolean;
+  /** 348: asal harga awal bila hasil estimasi rasio per brand (basis beli). */
+  estimasi?: string;
 }
 
 export const PANEL_CONTROL = "Control";
@@ -224,6 +226,7 @@ export function paramKkAwal(rows: KsoParameter[]): ParamKk[] {
     free: p.panel === PANEL_CONTROL,
     custom: false,
     kalibrator: p.flags?.kalibrator === true,
+    ...(p.estimasi ? { estimasi: p.hargaBeliSumber ?? "estimasi" } : {}),
   }));
 }
 

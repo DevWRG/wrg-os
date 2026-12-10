@@ -597,15 +597,14 @@ export async function bacaBahanOtomatis(userId: string) {
   };
 }
 
-/** 330: rincian harga beli per barang yang dipakai tombol hitung ulang — angka & sumbernya (rata-rata beli 12 bulan
- *  atau fallback Price Book), supaya Finance bisa memeriksa satu per satu. Izin = ubah angka (sama dengan tombol). */
+/** 330: rincian harga beli per barang yang dipakai tombol hitung ulang — angka & sumbernya (348: rata-rata beli 12 bulan
+ *  → harga principal → HPP average Finance → isian Finance), supaya Finance bisa memeriksa satu per satu. Izin = ubah angka. */
 export async function bacaRincianHargaBeli(userId: string) {
   await wajib(userId, "angka", "Hanya Finance (centang ubah angka Bottom Line) yang melihat rincian harga beli.");
   const sql = db();
   const [reagen, kk] = await Promise.all([
     sql`SELECT a.kode AS analyzer, a.kategori, r.nama, h.beli_item_no AS barang, h.beli_faktor::float8 AS faktor,
-               COALESCE(r.harga_beli, h.hpp)::float8 AS hpp, h.hpp_pb::float8 AS hpp_pb,
-               CASE WHEN r.harga_beli IS NOT NULL THEN COALESCE(r.harga_beli_sumber, 'isian Finance') ELSE h.hpp_sumber END AS sumber,
+               h.hpp::float8 AS hpp, h.hpp_pb::float8 AS hpp_pb, h.hpp_sumber AS sumber,
                h.beli_n_faktur AS n_faktur, h.beli_dari::text AS dari, h.beli_sampai::text AS sampai
           FROM kso_reagent r JOIN kso_analyzer a ON a.id = r.analyzer_id
           JOIN kso_reagent_hpp_v h ON h.reagent_id = r.id

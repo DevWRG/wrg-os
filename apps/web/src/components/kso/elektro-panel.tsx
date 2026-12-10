@@ -336,6 +336,7 @@ export function ElektroPanel({
                   <HargaDiskon
                     key={r.kode}
                     label={`${r.nama}${r.pack ? ` — ${r.pack}` : ""}`}
+                    estimasi={r.estimasi ? r.hargaBeliSumber : null}
                     price={h.price} disc={h.disc}
                     onPrice={(v) => setQc((p) => ({ ...p, [r.kode]: { ...p[r.kode], price: v } }))}
                     onDisc={(v) => setQc((p) => ({ ...p, [r.kode]: { ...p[r.kode], disc: v } }))}

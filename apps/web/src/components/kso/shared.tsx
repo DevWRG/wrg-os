@@ -240,8 +240,18 @@ export function KartuCapex({
 }
 
 /** Sepasang input harga + diskon, bentuk yang berulang di semua kategori. */
+/** 348: penanda harga awal hasil estimasi rasio per brand (belum ada harga beli asli). `title` = asal estimasinya. */
+export function TandaEstimasi({ title }: { title?: string | null }) {
+  return (
+    <span title={title ?? "estimasi"}
+      className="ml-2 rounded border border-amber-300 bg-amber-50 px-1 py-px align-middle text-[10px] font-medium text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300">
+      estimasi
+    </span>
+  );
+}
+
 export function HargaDiskon({
-  label, price, disc, onPrice, onDisc, nett,
+  label, price, disc, onPrice, onDisc, nett, estimasi,
 }: {
   label: string;
   price: number;
@@ -249,10 +259,12 @@ export function HargaDiskon({
   onPrice: (v: number) => void;
   onDisc: (v: number) => void;
   nett?: number;
+  /** 348: isi = asal estimasi → tampil penanda "estimasi". */
+  estimasi?: string | null;
 }) {
   return (
     <div className="space-y-1.5">
-      <div className="text-xs font-semibold">{label}</div>
+      <div className="text-xs font-semibold">{label}{estimasi ? <TandaEstimasi title={estimasi} /> : null}</div>
       <div className="grid grid-cols-[1fr_5rem] gap-2">
         <AngkaField label="Harga / kemasan" value={price} onChange={onPrice} prefix="Rp" />
         <AngkaField label="Diskon" value={disc} onChange={onDisc} suffix="%" />
