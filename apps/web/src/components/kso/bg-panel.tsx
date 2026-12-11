@@ -332,6 +332,7 @@ export function BgPanel({
                 <HargaDiskon
                   key={c.kode}
                   label={`${c.nama} — ${c.pack ?? ""}${c.kode === s.cartKode ? " · dipakai" : ""}`}
+                  estimasi={c.estimasi ? c.hargaBeliSumber : null}
                   price={h.price} disc={h.disc}
                   onPrice={(v) => setHargaCart((p) => ({ ...p, [c.kode]: { ...p[c.kode], price: v } }))}
                   onDisc={(v) => setHargaCart((p) => ({ ...p, [c.kode]: { ...p[c.kode], disc: v } }))}
@@ -353,6 +354,7 @@ export function BgPanel({
               {qcItem ? (
                 <HargaDiskon
                   label={`${qcItem.nama} — ${qcItem.pack ?? ""}`}
+                  estimasi={qcItem.estimasi ? qcItem.hargaBeliSumber : null}
                   price={hargaQc.price} disc={hargaQc.disc}
                   onPrice={(v) => setHargaQc((p) => ({ ...p, price: v }))}
                   onDisc={(v) => setHargaQc((p) => ({ ...p, disc: v }))}

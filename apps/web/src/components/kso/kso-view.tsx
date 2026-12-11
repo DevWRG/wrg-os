@@ -25,7 +25,7 @@ import { HplcPanel } from "./hplc-panel";
 import { KkPanel } from "./kk-panel";
 import { XmPanel } from "./xm-panel";
 import { HargaBeliPanel } from "./harga-beli-panel";
-import { terapkanBasis, type BasisHarga } from "@/lib/kso/basis";
+import { ringkasEstimasi, terapkanBasis, type BasisHarga } from "@/lib/kso/basis";
 
 /** Angka & keterangan yang berlaku lintas kategori. */
 export interface Umum {
@@ -90,13 +90,8 @@ export function KsoView({ master: masterAsli, kelolaHargaBeli = false, lihatHarg
 
   const master = terapkanBasis(masterAsli, basis);
   const perKategori = (k: KsoKategori) => master.analyzers.filter((a) => a.kategori === k);
-  // cakupan harga beli di kategori yang sedang dibuka (reagen + parameter platformnya)
-  const itemKat = [
-    ...masterAsli.analyzers.filter((a) => a.kategori === kategori).flatMap((a) => a.reagents),
-    ...masterAsli.parameters.filter((p) => (kategori === "CC" ? p.grup === "CC" : kategori === "CLIA" ? p.grup !== "CC" : false)),
-  ];
-  const tanpaBeli = itemKat.filter((x) => x.hargaBeli == null).length;
-  const alatTanpaHpp = masterAsli.analyzers.filter((a) => a.kategori === kategori && a.hppAlat == null).length;
+  // 348: barang/alat kategori ini yang harga awalnya estimasi rasio per brand (belum punya harga beli asli)
+  const est = ringkasEstimasi(master, kategori);
   const panelKk = master.panels.filter((p) => p.grup === "CC").map((p) => p.nama);
 
   return (
@@ -137,9 +132,9 @@ export function KsoView({ master: masterAsli, kelolaHargaBeli = false, lihatHarg
           />
           <p className="text-muted-foreground text-xs">
             {basis === "beli"
-              ? <>Reagen/kit pakai harga beli WRG; alat pakai HPP (HPP standar Finance / aset tetap).
-                {tanpaBeli > 0 && <> <b className="text-amber-700 dark:text-amber-400">{tanpaBeli} dari {itemKat.length} barang</b> kategori ini belum punya harga beli — memakai harga lama.</>}
-                {alatTanpaHpp > 0 && <> {alatTanpaHpp} alat tanpa HPP — memakai harga daftar.</>}</>
+              ? <>Harga beli WRG: rata-rata faktur 12 bln → harga principal → HPP average Finance → isian Finance; alat pakai HPP (HPP standar Finance / aset tetap / rata-rata faktur alat).
+                {est.barang > 0 && <> <b className="text-amber-700 dark:text-amber-400">{est.barang} dari {est.total} barang</b> kategori ini masih <b>estimasi</b> (harga daftar × rasio harga beli brand yang sama) — harga beli asli wajib terisi sebelum diajukan ke Komite.</>}
+                {est.alat > 0 && <> <b className="text-amber-700 dark:text-amber-400">{est.alat} alat</b> memakai HPP estimasi.</>}</>
               : lihatHargaBeli
                 ? "Perilaku lama: price list / harga distributor — biaya bisa terlihat 2–4× di atas harga beli."
                 : "Price list / harga distributor."}

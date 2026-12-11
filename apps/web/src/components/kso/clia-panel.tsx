@@ -24,7 +24,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
-  AngkaField, AngkaMini, HeroBiaya, KartuCapex, PilihanBaris, Stat, fmtNum, fmtRp,
+  AngkaField, AngkaMini, HeroBiaya, KartuCapex, PilihanBaris, Stat, TandaEstimasi, fmtNum, fmtRp,
 } from "@/components/kso/shared";
 import { exportDokumen } from "@/lib/kso/export-excel";
 import { hitungCapex, hitungClia, type ConsInput } from "@/lib/kso/model";
@@ -339,6 +339,7 @@ export function CliaPanel({
                 <div key={r.kode} className="space-y-1.5">
                   <div className="text-xs font-semibold">
                     {r.nama}
+                    {r.estimasi ? <TandaEstimasi title={r.hargaBeliSumber} /> : null}
                     {inf ? <Badge variant="secondary" className="ml-2">intensive wash</Badge> : null}
                   </div>
                   <div className="grid grid-cols-3 gap-2">
@@ -432,6 +433,7 @@ export function CliaPanel({
                       </TableCell>
                       <TableCell className="font-medium">
                         {p.nama}
+                        {p.estimasi ? <TandaEstimasi title={p.hargaBeliSumber} /> : null}
                         {p.flags?.inf === true ? (
                           <Badge variant="secondary" className="ml-2">infeksius</Badge>
                         ) : null}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { biayaOtomatis, biayaOtomatisBg, biayaOtomatisElektro, biayaOtomatisHemato, biayaOtomatisKk, ringkasSumber, type MixKk } from "./biaya-otomatis";
+import { biayaOtomatis, biayaOtomatisDenganReal, biayaOtomatisBg, biayaOtomatisElektro, biayaOtomatisHemato, biayaOtomatisKk, ringkasSumber, type MixKk } from "./biaya-otomatis";
 import type { KsoAnalyzer, KsoReagent } from "./types";
 
 // angka FIKTIF (repo publik)
@@ -126,4 +126,17 @@ test("rincian KK & hemato menyebut sumber harga beli (SKU + detergent / reagen y
   assert.match(baris[0].rincian ?? "", /campuran tes riil: 2 SKU, 200 tes terkirim 12 bln · HPP: 2 rata-rata beli 12 bln, 2 Price Book$/);
   const h = biayaOtomatisHemato([z3({ reagents: z3().reagents.map((r) => ({ ...r, hargaBeliSumber: beli })) })], 25);
   assert.equal(h.baris[0].rincian, `HPP: 3 ${beli}`);
+});
+
+test("348: standar + real sekaligus — real memakai harga bonus-dihitung, yang tak punya versi real = standar", () => {
+  const standar = biayaOtomatisHemato([z3()], 25).baris[0];
+  const r = biayaOtomatisDenganReal({ analyzers: [z3()], hariKerja: 25, hargaReal: { Z3: { lyse: 50, dil: 200, probe: 5 } } });
+  const x = r.baris[0];
+  assert.deepEqual([x.biaya_per_tes, x.biaya_tetap_harian], [standar.biaya_per_tes, standar.biaya_tetap_harian]);
+  // semua harga real separuh → biaya real separuh (rumus linear terhadap harga)
+  assert.ok(Math.abs((x.biaya_per_tes_real ?? 0) - standar.biaya_per_tes / 2) < 0.02);
+  assert.ok(Math.abs((x.biaya_tetap_harian_real ?? 0) - standar.biaya_tetap_harian / 2) <= 1);
+  // tanpa harga real → real = standar
+  const s = biayaOtomatisDenganReal({ analyzers: [z3()], hariKerja: 25 }).baris[0];
+  assert.equal(s.biaya_per_tes_real, standar.biaya_per_tes);
 });

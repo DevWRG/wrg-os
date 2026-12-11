@@ -20,10 +20,15 @@ export interface KsoReagent {
   hargaPl: number | null;
   /** Harga beli WRG (Finance, migrasi 264), satuan sama dengan hargaDp. null = belum diisi. */
   hargaBeli: number | null;
-  /** 330: asal hargaBeli — isian Finance / 'rata-rata beli 12 bln' / 'Price Book'. */
+  /** 348: asal hargaBeli — 'rata-rata beli 12 bln' / 'harga principal' / 'HPP average Finance' / isian Finance. */
   hargaBeliSumber?: string | null;
+  /** 348: harga awal hasil estimasi rasio per brand (basis beli, barang tanpa harga beli) — diisi lib/kso/basis.ts. */
+  estimasi?: boolean;
   flags: Record<string, unknown>;
 }
+
+/** 348: harga beli angka meta (kontrol, kalibrator, paket reagen per mode) — kunci = nama field meta / `modes.<id>`. */
+export type KsoHargaMeta = Record<string, { harga: number; sumber: string | null }>;
 
 export interface KsoAnalyzer {
   kategori: KsoKategori;
@@ -42,6 +47,12 @@ export interface KsoAnalyzer {
   hppSumber: string | null;
   /** 281: model Bottom Line Alat (F172) — kunci biaya otomatis. */
   modelKey?: string | null;
+  /** 348: harga beli angka meta (API kso_meta_hpp_v). */
+  hargaBeliMeta?: KsoHargaMeta;
+  /** 348: harga alat hasil estimasi (basis beli, alat tanpa HPP) — diisi lib/kso/basis.ts. */
+  hppEstimasi?: boolean;
+  /** 348: kunci meta yang harganya estimasi — diisi lib/kso/basis.ts. */
+  metaEstimasi?: string[];
   presets: number[];
   meta: KsoMeta;
   reagents: KsoReagent[];
@@ -72,6 +83,10 @@ export interface KsoParameter {
   hargaPl: number | null;
   /** Harga beli WRG (Finance, migrasi 264), satuan sama dengan hargaDp. null = belum diisi. */
   hargaBeli: number | null;
+  /** 348: asal hargaBeli (API kso_parameter_hpp_v). */
+  hargaBeliSumber?: string | null;
+  /** 348: harga awal hasil estimasi rasio per brand — diisi lib/kso/basis.ts. */
+  estimasi?: boolean;
   flags: Record<string, unknown>;
 }
 

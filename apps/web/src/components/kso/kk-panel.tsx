@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { AngkaField, AngkaMini, HeroBiaya, PilihanBaris, Stat, fmtNum, fmtRp } from "@/components/kso/shared";
+import { AngkaField, AngkaMini, HeroBiaya, PilihanBaris, Stat, TandaEstimasi, fmtNum, fmtRp } from "@/components/kso/shared";
 import { exportKk } from "@/lib/kso/export-excel";
 import {
   PANEL_CONSUMABLE, PANEL_CONTROL, hitungCapex, hitungKk, paramKkAwal, type ParamKk,
@@ -467,7 +467,7 @@ function ParameterEditor({
                                 className="bg-card h-7"
                               />
                             ) : (
-                              p.nama
+                              <>{p.nama}{p.estimasi ? <TandaEstimasi title={p.estimasi} /> : null}</>
                             )}
                           </TableCell>
                           <TableCell className="text-muted-foreground hidden text-xs lg:table-cell">

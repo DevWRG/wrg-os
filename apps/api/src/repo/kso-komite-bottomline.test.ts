@@ -60,6 +60,19 @@ test("real bottom: promo X/(X+Y), prinsipal HPP 0, QC gratis; promo termurah men
   assert.deepEqual(angkaReal(A, []), A);
 });
 
+test("348 real bottom: alat gratis principal → HPP = instalasi saja; reagen real (bonus) menggantikan standar", () => {
+  // angka rekaan
+  const a: Angka = { reagen: 100, tetap: 500, qc: 50, hpp: 1_000, tangga: null };
+  assert.equal(angkaReal(a, [], { gratis: true, instalasi: 70 }).hpp, 70);
+  assert.equal(angkaReal(a, [], { gratis: true }).hpp, 0);
+  // dukungan 'prinsipal' lama = alat gratis, kini ikut menghitung instalasi
+  assert.equal(angkaReal(a, [{ jenis_dukungan: "prinsipal", beli_x: null, gratis_y: null }], { instalasi: 70 }).hpp, 70);
+  const r = angkaReal(a, [], { reagen: 40, tetap: 300 });
+  assert.deepEqual([r.reagen, r.tetap, r.hpp], [40, 300, 1_000]);
+  // reagen real belum dihitung → reagen & tetap standar
+  assert.deepEqual(angkaReal(a, [], { reagen: null, tetap: 300 }), a);
+});
+
 test("grid peta GPM", () => {
   assert.deepEqual(gridVolume("Hemodialisa", "tindakan"), [12, 24, 36, 48, 60, 72]);
   assert.equal(gridVolume("Hematologi", "tes")[0], 100);
