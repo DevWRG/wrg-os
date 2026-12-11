@@ -29,6 +29,9 @@ const GAYA_ISI = cn(
   "[&_blockquote]:border-l-2 [&_blockquote]:border-primary/40 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground",
   "[&_a]:text-primary [&_a]:underline",
   "[&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs",
+  // tabel lebar (mis. arus kas tempelan Word) digulir di dalam kotak, tidak meluber; baris judul yang kosong semua disembunyikan
+  "[&_.tabel-gulir]:my-2 [&_.tabel-gulir]:overflow-x-auto [&_.tabel-gulir_table]:my-0 [&_.tableWrapper]:overflow-x-auto",
+  "[&_thead:not(:has(th:not(:empty)))]:hidden",
   "[&_td]:border [&_td]:border-border [&_td]:p-1.5 [&_td]:align-top [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:p-1.5 [&_th]:text-left",
 );
 
@@ -156,7 +159,10 @@ export function TeksKaya({ md, className }: { md: string | null | undefined; cla
   return (
     <div className={cn(GAYA_ISI, "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0", className)}>
       <ReactMarkdown remarkPlugins={[remarkGfm]}
-        components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> }}>
+        components={{
+          a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
+          table: ({ children }) => <div className="tabel-gulir"><table>{children}</table></div>,
+        }}>
         {md}
       </ReactMarkdown>
     </div>
