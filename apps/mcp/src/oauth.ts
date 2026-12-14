@@ -90,6 +90,27 @@ export class FailLimiter {
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+/**
+ * CSP halaman login. `form-action` juga berlaku untuk REDIRECT sesudah form
+ * di-submit (Chrome menegakkannya): dengan 'self' saja, 302 ke
+ * https://claude.ai/api/mcp/auth_callback diblok browser — login "sukses" tapi
+ * kode tak pernah sampai ke Claude, dan pengguna tertahan di halaman login
+ * (insiden 14 Des 2026: 11× login OK, nol POST /token). Origin redirect_uri
+ * berasal dari client terdaftar yang sudah divalidasi SDK / dari tiket bertanda tangan.
+ */
+export function loginCsp(redirectUri?: string): string {
+  let target = "";
+  try {
+    if (redirectUri) {
+      const u = new URL(redirectUri);
+      if (u.protocol === "https:" || u.hostname === "localhost" || u.hostname === "127.0.0.1") target = ` ${u.origin}`;
+    }
+  } catch {
+    /* redirect_uri tak valid → hanya 'self' */
+  }
+  return `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${target}`;
+}
+
 function loginPage(ticket: string, clientName: string, error?: string): string {
   return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -160,7 +181,7 @@ export class WrgOAuthProvider implements OAuthServerProvider {
       TICKET_TTL,
     );
     res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'");
+    res.setHeader("Content-Security-Policy", loginCsp(params.redirectUri));
     res.type("html").send(loginPage(ticket, client.client_name ?? "Claude"));
   }
 
@@ -172,7 +193,7 @@ export class WrgOAuthProvider implements OAuthServerProvider {
     const password = String(body.password ?? "");
     const t = verify(ticketRaw, this.cfg.tokenSecret);
     res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'");
+    res.setHeader("Content-Security-Policy", loginCsp(t?.k === "ticket" ? String(t.ru) : undefined));
     if (!t || t.k !== "ticket") {
       res.status(400).type("html").send("<p>Sesi login kedaluwarsa. Ulangi Connect dari Claude.</p>");
       return;
