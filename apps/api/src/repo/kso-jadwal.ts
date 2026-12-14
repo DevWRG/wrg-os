@@ -138,6 +138,22 @@ export async function penerimaFitur(fitur: string, termasukDirektur = false): Pr
   return rows.map((r) => ({ nama: String(r.name ?? ""), wa: String(r.wa) }));
 }
 
+/**
+ * Grup WA Komite (env KSO_KOMITE_WA_TARGET, JID "…@g.us"). openclaw prod memakai dmPolicy allowlist yang
+ * juga memblokir DM KELUAR ke nomor di luar allowFrom (agenda 8 & 10 Des 2026 tak sampai ke Komite:
+ * "Target … is not listed in the configured WhatsApp allowFrom policy"); kiriman ke grup tidak kena.
+ * Diisi → satu pesan ke grup; kosong / bukan JID grup → DM per pemegang centang (perilaku lama).
+ */
+export function grupKomite(env: string | undefined = process.env.KSO_KOMITE_WA_TARGET): string | null {
+  const v = (env ?? "").trim();
+  return /^[0-9-]+@g\.us$/.test(v) ? v : null;
+}
+
+async function penerimaKomite(): Promise<Penerima[]> {
+  const grup = grupKomite();
+  return grup ? [{ nama: "Grup Komite KSO", wa: grup }] : penerimaFitur("kso-komite-agenda");
+}
+
 export interface HasilKirim { kunci: string; ke: string; terkirim: boolean; alasan?: string }
 
 /** Kirim satu pesan SEKALI per kunci. Tanda dibatalkan bila tak benar-benar terkirim (dry-run/stub/gagal). */
@@ -176,7 +192,7 @@ export async function runAgenda(sekarang = new Date()) {
   });
   const susunan = await pemegangAktif();
   const pimpinan = { ketua: susunan.get("ketua_kso")?.nama, sekretaris: susunan.get("sekretaris_kso")?.nama };
-  const kirim = await kirimKe(await penerimaFitur("kso-komite-agenda"), `agenda:${tgl}`, "agenda", pesanAgenda(tgl, items, pimpinan));
+  const kirim = await kirimKe(await penerimaKomite(), `agenda:${tgl}`, "agenda", pesanAgenda(tgl, items, pimpinan));
   // SATU pesan per HOD per forum (bukan satu per usulan); HOD tanpa nomor WA tercatat, tidak hilang diam-diam
   const perHod = new Map<string, ItemAgenda[]>();
   const jenisHod = new Map<string, string>();
@@ -208,7 +224,7 @@ export async function runPendapatBelumMasuk(sekarang = new Date()) {
   if (kurang.length === 0) return { tgl, kurang: 0, kirim: [] };
   const isi = [`*Pendapat HOD belum masuk — forum ${tanggalManusia(tgl)} 16.00*`, ...kurang.map((k) => `· ${k.nomor} ${k.faskes_nama}: ${k.hod_nama ?? k.hod_id}`),
     "", "Forum tetap berjalan; catat di forum bahwa pendapat tidak masuk."].join("\n");
-  return { tgl, kurang: kurang.length, kirim: await kirimKe(await penerimaFitur("kso-komite-agenda"), `pendapat-kurang:${tgl}`, "komite", isi) };
+  return { tgl, kurang: kurang.length, kirim: await kirimKe(await penerimaKomite(), `pendapat-kurang:${tgl}`, "komite", isi) };
 }
 
 /** 17.30 (daftar) & 21.30 (pengingat) Selasa/Kamis — usulan menunggu putusan Direksi. */
