@@ -40,6 +40,7 @@ const base = loadEnv(path.join(ROOT, ".env.prod"));
 //   prod  8100 · 4100 · 3100   ecosystem.config.cjs (file ini)
 //   demo  ---- · 4200 · 3200   ~/DevWRG/wrg-os-demo/ecosystem.demo.config.cjs
 //   dev   8300 · 4300 · 3300   file ini
+//   mcp   8787 (prod, wrg-prod-mcp)  file ini — docs/MCP-DIREKTUR.md
 //
 // Dev SEMULA memakai 8200/4200/3200 dan itu menabrak tumpukan demo yang sudah
 // jalan — ketahuan 9 Sep 2026 sebelum dinyalakan. Sengaja juga BUKAN
@@ -304,6 +305,28 @@ module.exports = {
       autorestart: true,
       max_restarts: 10,
     },
+    // MCP baca-saja (DB + dokumen konteks) untuk connector Claude Direktur —
+    // publik lewat tunnel mcp.wahanalifeline.co.id → 127.0.0.1:8787. Hanya
+    // terdaftar bila MCP_TOKEN_SECRET ada di .env.prod (tanpa itu proses menolak
+    // start). Env sengaja HANYA variabel MCP_* — proses ini tak butuh rahasia lain.
+    // Detail: docs/MCP-DIREKTUR.md.
+    ...(base.MCP_TOKEN_SECRET
+      ? [
+          {
+            name: "wrg-prod-mcp",
+            cwd: path.join(ROOT, "apps/mcp"),
+            script: "dist/index.js",
+            env: {
+              ...Object.fromEntries(Object.entries(base).filter(([k]) => k.startsWith("MCP_"))),
+              MCP_PORT: "8787",
+              MCP_HOST: "127.0.0.1",
+              NODE_ENV: "production",
+            },
+            autorestart: true,
+            max_restarts: 10,
+          },
+        ]
+      : []),
     {
       // Cloudflare Tunnel: expose dashboard ke os.wahanalifeline.co.id (publik
       // HTTPS, tanpa Tailscale). Config + creds di ~/.cloudflared/ (gitignored,

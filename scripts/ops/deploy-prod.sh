@@ -105,7 +105,8 @@ if [ "$SKIP_BUILD" = 0 ]; then
     pnpm install --frozen-lockfile
     pnpm --filter @wrg/api build
     pnpm --filter @wrg/web build
-    ok "build api + web sukses"
+    pnpm --filter @wrg/mcp build
+    ok "build api + web + mcp sukses"
   fi
   # services/ai tak punya langkah build (uvicorn baca .py langsung), tapi
   # dependensinya TIDAK ikut ter-install di sini. Restart saja tak cukup kalau
@@ -144,6 +145,9 @@ else warn "migrasi dilewati (--skip-migrate)"; fi
 # yang restart manual. Empat commit services/ai menganggur sebulan karena itu,
 # dan tak ada satu pun gejala: deploy tetap hijau, smoke test tetap lulus.
 PROC="wrg-prod-api,wrg-prod-web,wrg-prod-ai"
+# wrg-prod-mcp hanya ada di ecosystem bila MCP_TOKEN_SECRET di-set (lihat
+# docs/MCP-DIREKTUR.md); tanpa itu jangan disebut, supaya --only tak gagal.
+if grep -qE '^MCP_TOKEN_SECRET=.{32,}' .env.prod 2>/dev/null; then PROC="$PROC,wrg-prod-mcp"; fi
 say "Restart pm2 ($PROC)"
 if [ "$DRY" = 1 ]; then
   warn "akan: pm2 restart ecosystem.config.cjs --only $PROC --update-env"
