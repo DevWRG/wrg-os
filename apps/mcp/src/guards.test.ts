@@ -100,3 +100,12 @@ test("parseEmails: lowercase, trim, kosong = tak ada", () => {
   assert.deepEqual([...parseEmails(" A@x.com, b@y.com ,")], ["a@x.com", "b@y.com"]);
   assert.equal(parseEmails(undefined).size, 0);
 });
+
+test("decodeBasic: client_secret_basic (RFC 6749 §2.3.1)", async () => {
+  const { decodeBasic } = await import("./httpmw.js");
+  const h = "Basic " + Buffer.from("abc:s%3Acret").toString("base64");
+  assert.deepEqual(decodeBasic(h), { id: "abc", secret: "s:cret" });
+  assert.equal(decodeBasic("Bearer xyz"), null);
+  assert.equal(decodeBasic(undefined), null);
+  assert.equal(decodeBasic("Basic " + Buffer.from("tanpa-titik-dua").toString("base64")), null);
+});

@@ -8,6 +8,7 @@ import { makeRoots } from "./konteks.js";
 import { WrgOAuthProvider, apiCredentialChecker } from "./oauth.js";
 import { ReadOnlyDb } from "./sql.js";
 import { buildServer } from "./tools.js";
+import { accessLog, basicClientAuth } from "./httpmw.js";
 
 // WRG-OS MCP — akses baca (DB + dokumen konteks) untuk connector Claude.
 // Publik lewat Cloudflare Tunnel: https://mcp.wahanalifeline.co.id → 127.0.0.1:8787.
@@ -28,6 +29,8 @@ const provider = new WrgOAuthProvider(cfg, apiCredentialChecker(cfg.authApiUrl))
 const db = new ReadOnlyDb(cfg.databaseUrl, cfg.auditLog);
 const roots = makeRoots(cfg.konteksDir, cfg.repoDir);
 
+app.use(accessLog);
+app.use(["/token", "/revoke"], basicClientAuth);
 app.use(
   mcpAuthRouter({
     provider,
