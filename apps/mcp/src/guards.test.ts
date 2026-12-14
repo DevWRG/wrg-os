@@ -109,3 +109,12 @@ test("decodeBasic: client_secret_basic (RFC 6749 §2.3.1)", async () => {
   assert.equal(decodeBasic(undefined), null);
   assert.equal(decodeBasic("Basic " + Buffer.from("tanpa-titik-dua").toString("base64")), null);
 });
+
+test("loginCsp: form-action mengizinkan origin redirect_uri (redirect sesudah submit)", async () => {
+  const { loginCsp } = await import("./oauth.js");
+  assert.match(loginCsp("https://claude.ai/api/mcp/auth_callback?x=1"), /form-action 'self' https:\/\/claude\.ai$/);
+  assert.match(loginCsp(undefined), /form-action 'self'$/);
+  assert.match(loginCsp("bukan url"), /form-action 'self'$/);
+  assert.match(loginCsp("javascript:alert(1)"), /form-action 'self'$/);
+  assert.match(loginCsp("http://localhost:6274/cb"), /form-action 'self' http:\/\/localhost:6274$/);
+});
