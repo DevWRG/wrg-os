@@ -1,5 +1,5 @@
 import { db } from "../db.js";
-import { loadGroupSubjects, loadManualGroupNames } from "./group-names.js";
+import { loadWaSubjects, loadManualGroupNames } from "./group-names.js";
 
 // Registri grup WA + kategorinya (principal / internal / customer). Daftar grup
 // digabung dari DUA sumber supaya grup bertraffic rendah (mis. grup customer
@@ -156,7 +156,7 @@ export function rakitDaftarGrup(
 
 export async function listWaGroups(): Promise<WaGroup[]> {
   const sql = db();
-  const subjects = loadGroupSubjects();
+  const subjects = await loadWaSubjects();
   const rows = await sql`
     WITH jids AS (
       SELECT group_jid FROM monitor_pola WHERE group_jid LIKE '%@g.us'
