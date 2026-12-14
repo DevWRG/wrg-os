@@ -936,12 +936,31 @@ function kotaFaskes(x: Pick<FaskesKatalog, "nama" | "kota">): string | null {
 export function kotaBeda(teks: string, calon: Pick<FaskesKatalog, "nama" | "kota">, kotaDikenal: Iterable<string>): boolean {
   const kc = kotaFaskes(calon);
   if (!kc) return false;
+  // Kota vs kabupaten bernama sama = wilayah lain (kasus prod 14 Des: "RSUD KOTA <X>" ditawari "<Y>, RSUD KAB. <X>"
+  // karena KOTA/KAB dibuang sebagai kata generik dan nama kotanya sama). Hanya bila KEDUA sisi menulis statusnya.
+  const sa = statusWilayahAm(teks, kc), sc = statusWilayahCalon(calon);
+  if (sa && sc && sa !== sc) return true;
   const t = ` ${normFaskes(teks)} `;
   const ada = (k: string) => t.includes(` ${k} `);
   const kotaAm = [...kotaDikenal].filter((k) => k.length >= 4 && ada(k));
   if (!kotaAm.length) return false;
   const kena = (a: string, b: string) => a === b || ` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `);
   return !kotaAm.some((k) => kena(k, kc));
+}
+
+type StatusWilayah = "KOTA" | "KAB";
+const statusDari = (w: string): StatusWilayah => (w === "KOTA" ? "KOTA" : "KAB");
+/** Status wilayah calon dari penanda di akhir nama ("…, RSUD KAB. X") atau awal kolom kota ("Kab. X"); null bila tak tertulis. */
+function statusWilayahCalon(x: Pick<FaskesKatalog, "nama" | "kota">): StatusWilayah | null {
+  const n = /(?:^|\s)(KOTA|KABUPATEN|KAB)\s+[A-Z][A-Z0-9 ]*$/.exec(normFaskes(x.nama));
+  if (n) return statusDari(n[1]);
+  const k = /^(KOTA|KABUPATEN|KAB)\s+[A-Z]/.exec(normFaskes(x.kota));
+  return k ? statusDari(k[1]) : null;
+}
+/** Status wilayah yang DITULIS AM tepat di depan nama kota calon ("RSUD KOTA X" → KOTA); null bila tak tertulis. */
+function statusWilayahAm(teks: string, kota: string): StatusWilayah | null {
+  const m = new RegExp(`(?:^|\\s)(KOTA|KABUPATEN|KAB)\\s+${kota}(?:\\s|$)`).exec(normFaskes(teks));
+  return m ? statusDari(m[1]) : null;
 }
 
 /** Kosakata kota dari katalog (kolom kota + "KAB./KOTA X" di nama). */
