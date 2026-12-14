@@ -141,11 +141,34 @@ export async function loadManualGroupNames(): Promise<Record<string, string>> {
   return map;
 }
 
+// Subject yang tertangkap dari pesan masuk (tabel wa_group_subject, migrasi 349).
+// Mencakup grup yang sesi agennya tak pernah terbuka — sumber utama sejak tap
+// openclaw ikut menulis group_subject.
+export async function loadCapturedGroupSubjects(): Promise<Record<string, string>> {
+  const map: Record<string, string> = {};
+  try {
+    const rows = await db()`SELECT group_jid, subject FROM wa_group_subject`;
+    for (const r of rows) {
+      const s = String(r.subject ?? "").trim();
+      if (s) map[String(r.group_jid)] = s;
+    }
+  } catch {
+    // Migrasi 349 belum terpasang → sumber ini kosong.
+  }
+  return map;
+}
+
+// Subject WA yang hidup: tangkapan pesan (paling segar, ikut rename) menang atas
+// state sesi openclaw.
+export async function loadWaSubjects(): Promise<Record<string, string>> {
+  return { ...loadGroupSubjects(), ...(await loadCapturedGroupSubjects()) };
+}
+
 // Peta nama untuk tampilan: subject openclaw menang (nama WA yang hidup), nama
 // manual mengisi grup yang tak dikenal openclaw. Jangan dipakai untuk
 // syncGroupNamesFromSessions — itu khusus subject openclaw.
 export async function loadGroupNames(): Promise<Record<string, string>> {
-  return { ...(await loadManualGroupNames()), ...loadGroupSubjects() };
+  return { ...(await loadManualGroupNames()), ...(await loadWaSubjects()) };
 }
 
 // Nama tampil satu grup: subject openclaw → nama tersimpan (bukan JID) → JID.
@@ -162,7 +185,7 @@ export function namaGrup(jid: string, subjects: Record<string, string>, ...simpa
 // Backfill monitor_pola.group_name dari subject openclaw untuk grup yg namanya
 // masih kosong/JID. Return jumlah baris ter-update.
 export async function syncGroupNamesFromSessions(): Promise<number> {
-  const subjects = loadGroupSubjects();
+  const subjects = await loadWaSubjects();
   const jids = Object.keys(subjects);
   if (jids.length === 0) return 0;
   const sql = db();

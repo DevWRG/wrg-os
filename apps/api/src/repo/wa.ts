@@ -54,6 +54,8 @@ export interface OpenclawRecord {
   group_jid?: string | null;
   sender?: string | null; // inbound.from (jid asal chat)
   sender_name?: string | null; // pushName
+  // subject grup dari metadata Baileys (tap openclaw ≥ 14 Des 2026); null untuk DM
+  group_subject?: string | null;
   body?: string | null;
   media_type?: string | null;
   message_id?: string | null;
@@ -82,6 +84,15 @@ export function tandaBacklog(rec: OpenclawRecord): Record<string, unknown> {
   };
 }
 
+/** Subject grup yang layak disimpan: hanya untuk chat grup, trim, bukan JID. */
+export function subjectGrup(rec: OpenclawRecord): string | null {
+  const jid = rec.group_jid ?? "";
+  if (!jid.endsWith("@g.us")) return null;
+  const s = typeof rec.group_subject === "string" ? rec.group_subject.trim() : "";
+  if (!s || s.endsWith("@g.us")) return null;
+  return s;
+}
+
 function mapOpenclaw(rec: OpenclawRecord): {
   input: WaMessageInput;
   hash: string;
@@ -102,7 +113,7 @@ function mapOpenclaw(rec: OpenclawRecord): {
 
   const input: WaMessageInput = {
     group_jid: String(chatJid),
-    group_name: null,
+    group_name: subjectGrup(rec),
     sender_jid: rec.sender ?? null,
     sender_name: rec.sender_name ?? null,
     message_type: media ?? "text",
@@ -122,6 +133,32 @@ function mapOpenclaw(rec: OpenclawRecord): {
   return { input, hash, messageId: rec.message_id ?? null };
 }
 
+// Catat nama grup ↔ JID dari record capture ke wa_group_subject. Jalan juga untuk
+// record duplikat/tanpa isi: yang dicari namanya, bukan pesannya. Gagal di sini
+// (mis. migrasi 349 belum terpasang) tak boleh menggagalkan ingest pesan.
+async function simpanSubjectGrup(records: OpenclawRecord[]): Promise<void> {
+  const terbaru = new Map<string, string>();
+  for (const rec of records) {
+    const s = subjectGrup(rec);
+    if (s && rec.group_jid) terbaru.set(rec.group_jid, s);
+  }
+  if (terbaru.size === 0) return;
+  const sql = db();
+  try {
+    for (const [jid, subject] of terbaru) {
+      await sql`
+        INSERT INTO wa_group_subject (group_jid, subject)
+        VALUES (${jid}, ${subject})
+        ON CONFLICT (group_jid) DO UPDATE
+          SET subject = EXCLUDED.subject, updated_at = now()
+          WHERE wa_group_subject.subject IS DISTINCT FROM EXCLUDED.subject
+      `;
+    }
+  } catch (e) {
+    console.error("[wa] simpan subject grup gagal:", e instanceof Error ? e.message : e);
+  }
+}
+
 // Ingest record openclaw → wa_message, idempoten by input_hash (skip duplikat).
 //
 // `backlog: true` = pesan tumpukan offline (tap V4 openclaw: tiba lewat
@@ -136,6 +173,7 @@ export async function ingestOpenclawMessages(
   const groups = new Set<string>();
   let ingested = 0;
   let skipped = 0;
+  await simpanSubjectGrup(records);
   for (const rec of records) {
     const mapped = mapOpenclaw(rec);
     if (!mapped) {
