@@ -9,6 +9,7 @@ negosiasi** dengan harga lantai.
 - **Menu**: `/kso-komite` — satu menu, tab per peran (lihat Izin)
 - **WA**: `#KSO` (bot yang sudah ada, openclaw) — saklar `KSO_WA_ENABLED`
 - **Jadwal**: scheduler API — saklar `KSO_JADWAL_ENABLED`
+- **WA Komite**: agenda forum & "pendapat HOD belum masuk" ke grup `KSO_KOMITE_WA_TARGET` (JID `@g.us`). Kosong = DM per pemegang tab Agenda — diblokir openclaw prod (dmPolicy allowlist) bila nomor tak ada di `allowFrom`.
 - **Migrasi**: 224–233, 242 (schema `kso` + `public.kso_komite_jabatan/_pemegang`; tidak menyentuh tabel OS yang sudah ada)
 - **Uji**: `scripts/qa/kso-komite/jalankan_uji.sh` (Postgres sekali pakai) — 184 uji
 

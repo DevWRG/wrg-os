@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { forumBerikutnya, hariForum, pesanAgenda, pesanDaftar, pesanHod, pesanPendapatForum, tanggalManusia, tanggalWib } from "./kso-jadwal.js";
+import { forumBerikutnya, grupKomite, hariForum, pesanAgenda, pesanDaftar, pesanHod, pesanPendapatForum, tanggalManusia, tanggalWib } from "./kso-jadwal.js";
 
 const wib = (s: string) => new Date(`${s}+07:00`);
 
@@ -74,4 +74,13 @@ test("agenda menampilkan Ketua & Sekretaris dari Susunan Komite; jabatan kosong 
   const isi = pesanAgenda("2026-10-20", [], { ketua: "Ketua Uji", sekretaris: "Sekretaris Uji" });
   assert.match(isi, /^\*Agenda Forum Komite KSO — .*\*\nKetua: Ketua Uji · Sekretaris: Sekretaris Uji\n/);
   assert.doesNotMatch(pesanAgenda("2026-10-20", [], { ketua: null }), /Ketua:|Sekretaris:/);
+});
+
+test("grup Komite: hanya JID grup yang dipakai; kosong/nomor pribadi = DM lama", () => {
+  assert.equal(grupKomite("120363000000000001@g.us"), "120363000000000001@g.us");
+  assert.equal(grupKomite("  120363000000000001@g.us \n"), "120363000000000001@g.us");
+  assert.equal(grupKomite(""), null);
+  assert.equal(grupKomite(undefined), null);
+  assert.equal(grupKomite("6281200000000"), null);
+  assert.equal(grupKomite("6281200000000@s.whatsapp.net"), null);
 });
