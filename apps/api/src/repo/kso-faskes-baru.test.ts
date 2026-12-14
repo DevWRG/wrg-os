@@ -520,3 +520,33 @@ test("#2526 kotaBeda: kota ditulis AM beda kota calon = faskes lain; nama inti s
 test("#2526: beda spasi tetap dianggap nama sama", () => {
   assert.ok(skorFaskes("RS MITRAKELUARGA CONTOH", "MITRA KELUARGA CONTOH, RS") >= SKOR_FASKES_MIRIP);
 });
+
+// ---------------------------------------------------------------- prod 14 Des: kota vs kabupaten bernama sama
+
+const KEMBAR: FaskesKatalog[] = [
+  { id: "k1", nama: "LERENG, RSUD KAB. KOTAKEMBAR", cabang: "CABANG AM" },
+  { id: "k2", nama: "DR. CONTOH, RSUD KOTA KOTAKEMBAR", cabang: "CABANG AM" },
+  { id: "k3", nama: "SEHAT, RS", kota: "Kab. Kotakembar", cabang: "CABANG AM" },
+];
+
+test("14 Des: KOTA X ≠ KAB. X — calon kabupaten tak ditawarkan untuk faskes kota (dan sebaliknya)", () => {
+  const kota = kotaKatalog(KEMBAR);
+  assert.equal(kotaBeda("RSUD KOTA KOTAKEMBAR", KEMBAR[0], kota), true, "dulu ditawari faskes kabupaten");
+  assert.equal(kotaBeda("RSUD KOTA KOTAKEMBAR", KEMBAR[1], kota), false);
+  assert.equal(kotaBeda("RSUD KAB. KOTAKEMBAR", KEMBAR[1], kota), true);
+  assert.equal(kotaBeda("RSUD KABUPATEN KOTAKEMBAR", KEMBAR[0], kota), false, "KABUPATEN = KAB");
+  assert.equal(kotaBeda("RS SEHAT KOTA KOTAKEMBAR", KEMBAR[2], kota), true, "status dari kolom kota");
+  assert.equal(kotaBeda("RSUD KOTAKEMBAR", KEMBAR[0], kota), false, "AM tak menulis status → tak memutus");
+  assert.equal(kotaBeda("RSUD KOTA KOTAKEMBAR", { nama: "LERENG, RSUD", kota: "Kotakembar" }, kota), false, "status calon tak diketahui");
+  const h = putuskanFaskes("RSUD KOTA KOTAKEMBAR", KEMBAR, { cabangAm: "CABANG AM" });
+  assert.ok(h.kind === "saran" && h.saran[0].id === "k2", JSON.stringify(h));
+  const kab = putuskanFaskes("RSUD LERENG KAB KOTAKEMBAR", KEMBAR);
+  assert.ok(kab.kind === "one" && kab.id === "k1", JSON.stringify(kab));
+  const kab2 = putuskanFaskes("RS LERENG KAB KOTAKEMBAR", KEMBAR);
+  assert.ok(kab2.kind === "saran" && kab2.saran[0].id === "k1", JSON.stringify(kab2));
+});
+
+test("14 Des: cariAkun yakin ke faskes kabupaten tapi AM menulis KOTA → bukan calon", () => {
+  const h = putuskanFaskes("RSUD KOTA KOTAKEMBAR", [KEMBAR[0]], { yakin: { id: "k1", nama: KEMBAR[0].nama } });
+  assert.deepEqual(h, { kind: "baru" });
+});
