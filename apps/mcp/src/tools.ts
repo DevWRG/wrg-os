@@ -12,8 +12,14 @@ Sebelum menulis SQL untuk pertanyaan bisnis, baca dulu repo/CLAUDE.md dan kontek
 - Orders/Shipments Accurate hanya mirror ~500 transaksi terbaru.
 - Kolom mirror Accurate bisa string kosong, bukan NULL — pakai NULLIF(x,'').
 - Nomor minggu WatchPoint = ISO-8601.
+- Komite KSO ada di schema kso (kso.rencana_kso, kso.v_antrean, kso.putusan_direksi_catatan, …):
+  status usulan = kso.rencana_kso.status; tulis nama tabel lengkap dengan awalan kso.
 Pakai search_files untuk mencari istilah di dokumen. Semua query dicatat (audit).
 Tidak ada akses tulis: INSERT/UPDATE/DELETE/DDL ditolak database.`;
+
+// schema yang terbaca wrg_readonly (kso sejak migrasi 350); nilai tetap, aman disisipkan ke SQL
+const SCHEMAS = ["public", "kso"];
+const SCHEMA_SQL = SCHEMAS.map((x) => `'${x}'`).join(",");
 
 type Who = { authInfo?: { extra?: Record<string, unknown> } };
 const whoOf = (extra: Who) => String(extra.authInfo?.extra?.email ?? "?");
@@ -53,19 +59,19 @@ export function buildServer(db: ReadOnlyDb, roots: Root[]): McpServer {
     "list_tables",
     {
       title: "Daftar tabel",
-      description: "Daftar tabel/view schema public beserta estimasi jumlah baris dan komentar tabel.",
+      description: "Daftar tabel/view schema public dan kso (Komite KSO, ditulis kso.<nama>) beserta estimasi jumlah baris dan komentar tabel.",
       inputSchema: { filter: z.string().optional().describe("Saring nama tabel (substring, opsional)") },
       annotations: ro,
     },
     async ({ filter }, extra) => {
       const like = (filter ?? "").replace(/[^A-Za-z0-9_]/g, "");
-      const q = `SELECT c.relname AS name,
+      const q = `SELECT CASE n.nspname WHEN 'public' THEN c.relname ELSE n.nspname || '.' || c.relname END AS name,
           CASE c.relkind WHEN 'r' THEN 'table' WHEN 'v' THEN 'view' WHEN 'm' THEN 'matview' WHEN 'p' THEN 'table' ELSE c.relkind::text END AS kind,
           GREATEST(c.reltuples, 0)::bigint AS est_rows, obj_description(c.oid, 'pg_class') AS comment
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m','p')
+        WHERE n.nspname IN (${SCHEMA_SQL}) AND c.relkind IN ('r','v','m','p')
           AND has_table_privilege(c.oid, 'SELECT') ${like ? `AND c.relname ILIKE '%${like}%'` : ""}
-        ORDER BY c.relname`;
+        ORDER BY n.nspname <> 'public', n.nspname, c.relname`;
       try {
         const r = await db.query(q, 2000, whoOf(extra));
         return text(toJson(r.rows));
@@ -79,21 +85,23 @@ export function buildServer(db: ReadOnlyDb, roots: Root[]): McpServer {
     "describe_table",
     {
       title: "Struktur tabel",
-      description: "Kolom (nama, tipe, nullable, default, komentar) dari satu tabel/view di schema public.",
-      inputSchema: { table: z.string().regex(/^[A-Za-z0-9_]+$/).describe("Nama tabel") },
+      description: "Kolom (nama, tipe, nullable, default, komentar) dari satu tabel/view di schema public atau kso (tulis kso.<nama>).",
+      inputSchema: { table: z.string().regex(/^([A-Za-z0-9_]+\.)?[A-Za-z0-9_]+$/).describe("Nama tabel, mis. deal atau kso.rencana_kso") },
       annotations: ro,
     },
-    async ({ table }, extra) => {
+    async ({ table: nama }, extra) => {
+      const [schema, table] = nama.includes(".") ? nama.split(".") : ["public", nama];
+      if (!SCHEMAS.includes(schema)) return fail(`Schema '${schema}' tidak tersedia (hanya ${SCHEMAS.join(", ")}).`);
       const q = `SELECT a.attname AS column, format_type(a.atttypid, a.atttypmod) AS type, NOT a.attnotnull AS nullable,
           pg_get_expr(d.adbin, d.adrelid) AS "default", col_description(a.attrelid, a.attnum) AS comment
         FROM pg_attribute a
         JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-        WHERE n.nspname = 'public' AND c.relname = '${table}' AND a.attnum > 0 AND NOT a.attisdropped
+        WHERE n.nspname = '${schema}' AND c.relname = '${table}' AND a.attnum > 0 AND NOT a.attisdropped
         ORDER BY a.attnum`;
       try {
         const r = await db.query(q, 1000, whoOf(extra));
-        if (!r.rows.length) return fail(`Tabel '${table}' tidak ada di schema public.`);
+        if (!r.rows.length) return fail(`Tabel '${table}' tidak ada di schema ${schema}.`);
         return text(toJson(r.rows));
       } catch (e) {
         return fail((e as Error).message);
