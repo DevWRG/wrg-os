@@ -66,6 +66,7 @@ import { canViewReportLibrary } from "@/lib/report-library";
 import { canViewKohort } from "@/lib/kohort-access";
 import { canViewDocTracker } from "@/lib/doc-tracker-access";
 import { canViewRaportList } from "@/lib/raport-access";
+import { FITUR_DISIPLIN_AM } from "@/lib/disiplin-am-access";
 import { canViewExecutive } from "@/lib/executive-access";
 import { canViewSalesCommand } from "@/lib/sales-command-access";
 import { FITUR_HARGA_BELI, FITUR_BASIS_BELI, canBukaDaftarAlat, canViewKso } from "@/lib/kso-access";
@@ -150,7 +151,9 @@ export const NAV: NavGroup[] = [
   {
     label: "HR",
     items: [
-      { title: "Resume Plan & Report", url: "/plan-report", icon: LayoutDashboard, feature: "dashboard" },
+      // F178: tab Disiplin AM ber-kunci sendiri — grup AM memegang `dashboard`.
+      { title: "Resume Plan & Report", url: "/plan-report", icon: LayoutDashboard, feature: "dashboard",
+        features: [{ ...FITUR_DISIPLIN_AM, show: () => false }] },
       // Judul boleh diganti bebas; `url` JANGAN — feature.key diturunkan dari
       // featureKey(url), jadi mengubahnya bikin Sync Fitur menganggap 'todos'
       // zombie lalu menyemai kunci baru yang default TERTUTUP untuk semua grup

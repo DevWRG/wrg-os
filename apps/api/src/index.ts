@@ -237,6 +237,7 @@ import {
 } from "./repo/plandash.js";
 import { salesRange, reportRevenue, reportSalesAr, salesOverview, customersRevenue, customerMonthly, dormantCustomers, churnCustomers, targetPacing, reportSalesPerformance } from "./repo/sales.js";
 import { streamRange, reportRevenueByStream } from "./repo/revenue-stream.js";
+import { reportDisiplinAm } from "./repo/disiplin-am.js";
 import { resolveScope } from "./repo/access-scope.js";
 import { getRaportList, getRaportDetail } from "./repo/raport.js";
 import { generateRaportNarrative, runRaportNarrative } from "./repo/raportnarrative.js";
@@ -4388,6 +4389,15 @@ app.get("/report/compliance", async (c) => {
   if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
   const { from, to } = parseRange(c.req.query("from"), c.req.query("to"));
   return c.json({ from, to, ...(await reportCompliance(from, to)) });
+});
+
+// F178 — rekap disiplin #Plan/#Report per AM untuk HRD (bolong/hari sama/telat,
+// plan tepat, plan bareng report, bolong beruntun, nilai). BFF menggerbangnya
+// dengan fitur `disiplin-am`; catch-all /api/report/* menolak path ini.
+app.get("/report/disiplin-am", async (c) => {
+  if (!isDbEnabled()) return c.json({ error: "DATABASE_URL off" }, 503);
+  const { from, to } = parseRange(c.req.query("from"), c.req.query("to"));
+  return c.json({ from, to, ...(await reportDisiplinAm(from, to)) });
 });
 
 app.get("/report/per-divisi", async (c) => {
