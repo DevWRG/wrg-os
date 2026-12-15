@@ -63,7 +63,14 @@ export function forumBerikutnya(sekarang: Date): string {
 }
 const jamWib = (ts: string | Date | null) =>
   ts ? new Date(ts).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "-";
-const rpJt = (n: unknown) => `Rp ${(Number(n) / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 })} jt`;
+// CAPEX = harga_po × jumlah + instalasi. Alat sementara ('BARU-n', migrasi 307) dan alat katalog tanpa harga PO
+// bernilai 0 — itu "belum diketahui", bukan gratis. "Rp 0 jt" sempat ditanyakan Direktur (15 Des).
+const rpJt = (n: unknown) => {
+  const v = Number(n);
+  return Number.isFinite(v) && v > 0
+    ? `Rp ${(v / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 })} jt`
+    : "CAPEX belum diketahui (harga alat belum di katalog)";
+};
 const tautan = () => `${(process.env.WEB_PUBLIC_URL ?? "").replace(/\/$/, "")}/kso-komite`;
 
 // ---------------------------------------------------------------- teks pesan (murni)
