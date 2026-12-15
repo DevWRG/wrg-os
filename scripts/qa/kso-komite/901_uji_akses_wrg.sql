@@ -29,11 +29,12 @@ end $$;
 grant usage on schema uji to wrg_app, wrg_readonly; grant execute on all functions in schema uji to wrg_app, wrg_readonly;
 grant select on uji.id to wrg_app;
 
--- 1. akun tanpa hak (padanan kunci publik anon) tidak bisa apa-apa
+-- 1. akun baca-saja (dulu padanan kunci publik anon) tidak bisa menulis apa pun
 set role wrg_readonly;
 select uji.harus_gagal('Akun tanpa hak (wrg_readonly) tidak bisa menerbitkan penawaran', 'select kso.app_terbitkan_penawaran(2, 999999)', 'permission denied');
 select uji.harus_gagal('Akun tanpa hak (wrg_readonly) tidak bisa memutus atas nama Direksi', 'select kso.app_putus_direksi(2,''SETUJU'')', 'permission denied');
-select uji.harus_gagal('Akun tanpa hak (wrg_readonly) tidak bisa membaca rencana', 'select count(*) from kso.rencana_kso', 'permission denied');
+-- sejak 350 wrg_readonly BOLEH membaca semua (connector baca-saja Direktur, lihat 928); menulis tetap ditolak
+select uji.harus_gagal('Akun baca-saja (wrg_readonly) tidak bisa menulis rencana', 'delete from kso.rencana_kso', 'permission denied');
 reset role;
 
 -- 2. akun login tanpa peran tidak lolos pagar
