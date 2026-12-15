@@ -20,6 +20,9 @@ import {
 } from "@/components/ui/chart";
 import { DataTable, type DataColumn } from "@/components/ui/data-table";
 import { ExportButton } from "@/components/ui/export-button";
+import { DisiplinAmView } from "@/components/plan-report/disiplin-am-view";
+import { useSession } from "@/lib/use-session";
+import { canViewDisiplinAm } from "@/lib/disiplin-am-access";
 
 interface Kpi {
   working_days: number;
@@ -111,7 +114,7 @@ interface Pending {
 }
 type ReminderTab = "am" | "todo" | "zero";
 
-type Tab = "orang" | "divisi" | "cabang" | "hod" | "compliance";
+type Tab = "orang" | "divisi" | "cabang" | "hod" | "compliance" | "disiplin";
 const TABS: { key: Tab; label: string }[] = [
   { key: "orang", label: "Per Orang" },
   { key: "divisi", label: "Per Divisi" },
@@ -119,6 +122,9 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "hod", label: "Per HOD Sales" },
   { key: "compliance", label: "Compliance" },
 ];
+// F178 — hanya untuk pemegang fitur `disiplin-am` (bukan grup AM); BFF ikut menggerbang.
+const TAB_DISIPLIN: { key: Tab; label: string } = { key: "disiplin", label: "Disiplin AM" };
+const ISO_TGL = /^\d{4}-\d{2}-\d{2}$/;
 interface ComplianceRow {
   am_id: string; nama: string; panggilan: string | null; role: string; cabang: string | null;
   expected: number; on_time: number; late: number; miss: number; compliance_rate: number | null;
@@ -189,6 +195,9 @@ const pctTone = (v: number | null) =>
 
 export default function DashboardPage() {
   const router = useRouter();
+  const me = useSession();
+  const bolehDisiplin = canViewDisiplinAm(me);
+  const tabs = bolehDisiplin ? [...TABS, TAB_DISIPLIN] : TABS;
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const [draft, setDraft] = useState<{ from: string; to: string }>({ from: "", to: "" });
   const [today, setToday] = useState("");
@@ -226,8 +235,13 @@ export default function DashboardPage() {
     (async () => {
       const d = await getJson<{ from: string; to: string; today: string }>("/api/report/range-default");
       if (d) {
-        setRange({ from: d.from, to: d.to });
-        setDraft({ from: d.from, to: d.to });
+        // Tautan rekap mingguan WA: ?tab=disiplin&from=&to= (rentang minggu lalu).
+        const q = new URLSearchParams(window.location.search);
+        const qf = q.get("from"), qt = q.get("to");
+        const r = qf && qt && ISO_TGL.test(qf) && ISO_TGL.test(qt) && qf <= qt ? { from: qf, to: qt } : { from: d.from, to: d.to };
+        if (q.get("tab") === "disiplin") setTab("disiplin");
+        setRange(r);
+        setDraft(r);
         setToday(d.today);
       } else {
         setError("Gagal memuat rentang default. Muat ulang halaman.");
@@ -260,6 +274,8 @@ export default function DashboardPage() {
     } else if (t === "hod") {
       const d = await getJson<{ rows: HodRow[] }>(`/api/report/per-hod?${qs}`);
       setHod(d?.rows ?? []);
+    } else if (t === "disiplin") {
+      // DisiplinAmView memuat datanya sendiri dari range.
     } else if (t === "compliance") {
       const d = await getJson<ComplianceResp>(`/api/report/compliance?${qs}`);
       setCompliance(d ?? null);
@@ -495,7 +511,7 @@ export default function DashboardPage() {
           <Card>
             <CardHeader className="pb-0">
               <div className="flex flex-wrap gap-2">
-                {TABS.map((t) => (
+                {tabs.map((t) => (
                   <button
                     key={t.key}
                     onClick={() => selectTab(t.key)}
@@ -510,7 +526,9 @@ export default function DashboardPage() {
               </div>
             </CardHeader>
             <CardContent className="pt-4">
-              {tab === "orang" ? (
+              {tab === "disiplin" ? (
+                bolehDisiplin && range ? <DisiplinAmView range={range} /> : me ? <p className="text-muted-foreground text-sm">Tab ini hanya untuk HRD/manajemen — dibuka lewat Akses Grup.</p> : null
+              ) : tab === "orang" ? (
                 <DataTable
                   data={orang}
                   getKey={(r) => r.am_id}

@@ -4,6 +4,11 @@ import { sessionUser } from "@/lib/admin-guard";
 
 export const dynamic = "force-dynamic";
 
+// Sub-path yang dilayani route khusus bergerbang (mis. api/report/disiplin-am,
+// izin `disiplin-am`). Route khusus Next menang atas catch-all, tapi daftar ini
+// menutup varian path yang tak persis sama (mis. /disiplin-am/…).
+const TERTUTUP = ["disiplin-am"];
+
 // Gateway catch-all → apps/api GET /report/* (summary, per-orang, per-hod,
 // daily-trend, drilldown, reminders-pending, range-default). Query diteruskan.
 // x-user-id ikut diteruskan supaya endpoint yang ber-scope row-level
@@ -13,6 +18,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ path: string[] 
   const { path } = await ctx.params;
   const sub = safeSubpath(path);
   if (sub === null) return badSubpath();
+  // Data bergerbang punya route sendiri; jangan sampai lolos lewat catch-all ini.
+  if (TERTUTUP.some((p) => sub === p || sub.startsWith(`${p}/`))) {
+    return Response.json({ error: "forbidden" }, { status: 403 });
+  }
   const search = new URL(req.url).search;
   const me = await sessionUser();
   try {
