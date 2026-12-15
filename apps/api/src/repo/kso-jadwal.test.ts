@@ -84,3 +84,14 @@ test("grup Komite: hanya JID grup yang dipakai; kosong/nomor pribadi = DM lama",
   assert.equal(grupKomite("6281200000000"), null);
   assert.equal(grupKomite("6281200000000@s.whatsapp.net"), null);
 });
+
+test("15 Des: CAPEX 0 (alat baru / harga PO kosong) ditulis 'belum diketahui', bukan 'Rp 0 jt'", () => {
+  const r = { nomor: "KSO-2026-0009", faskes_nama: "RS X", alat_nama: "ALAT BARU", capex: 0 };
+  for (const t of [pesanDaftar("Usulan menunggu putusan Direksi", [r], "Penutup"), pesanHod("putusan", "HOD Uji", r, "Jumat"),
+    pesanPendapatForum("HOD Uji", "2026-10-20", [r]), pesanAgenda("2026-10-20", [{ ...r, jenis: "A", gerbang_merah: "1", am_nama: "AM Uji" }])]) {
+    assert.doesNotMatch(t, /Rp 0 jt/, t);
+    assert.match(t, /ALAT BARU · CAPEX belum diketahui \(harga alat belum di katalog\)/, t);
+  }
+  // tanpa hak lihat angka: tetap tak menyebut CAPEX sama sekali
+  assert.doesNotMatch(pesanDaftar("X", [r], "P", false), /CAPEX/);
+});
