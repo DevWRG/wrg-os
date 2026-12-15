@@ -22,6 +22,7 @@ Implementasi rujukan dari Paket Komite KSO v1.0 (Direktur, 15 Okt 2026), diterje
 | `906_uji_label_kpi.sql` | 14 uji label sumber & KPI NULL bila belum ada data |
 | `905_uji_jadwal.sql` | 17 uji hari kerja, idempotensi job, notifikasi sekali, verifikasi bulan-6 konservatif |
 | `908_uji_sekretariat_susunan.sql` | 23 uji Sekretaris: penawaran, tiap ketidakcocokan PKS ditolak, PKS cocok tersimpan, Direksi/Admin Sales tak bisa catat PKS, satu pemegang aktif per jabatan |
+| `928_uji_baca_readonly.sql` | Migrasi 350: wrg_readonly baca semua tabel/view kso (policy `baca_readonly`), tak bisa tulis, tak ada fungsi kso ber-EXECUTE PUBLIC; tabel kso ber-RLS baru WAJIB punya policy `baca_readonly` |
 | `904_uji_peran_akses_grup.sql` | 12 uji peran web dari GUC: tak bisa klaim bot_wa / peran karangan, AM & HOD dibatasi ref, jejak pelaku |
 
 ```bash
@@ -36,7 +37,7 @@ PGHOST=127.0.0.1 PGPORT=5544 PGUSER=postgres bash scripts/qa/kso-komite/jalankan
 |---|---|
 | `auth.uid()` | `kso.uid_saya()` = GUC transaksi `wrg.kso_user`; API mengisinya dengan `set_config('wrg.kso_user', <JWT sub>, true)` |
 | role `authenticated` | `wrg_app` |
-| role `anon` | tak ada padanan; `wrg_readonly` / `wrg_demo_app` / PUBLIC tanpa hak |
+| role `anon` | tak ada padanan; `wrg_demo_app` / PUBLIC tanpa hak. `wrg_readonly` sejak 350 = baca SEMUA (connector Direktur), tulis tetap nol |
 | `service_role` lolos pagar peran | dihapus — job terjadwal diberi hak eksplisit (Tahap 5) |
 | `kso.pengguna.auth_uid uuid` | `kso.pengguna.user_id text` (= `master_user.id`) |
 

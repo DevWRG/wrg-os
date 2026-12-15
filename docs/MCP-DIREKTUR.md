@@ -16,7 +16,7 @@ claude.ai ──HTTPS──► Cloudflare ──tunnel wrg-os──► 127.0.0.1
 | Tool | Isi |
 |---|---|
 | `query_sql` | Satu SELECT/WITH/VALUES/TABLE/EXPLAIN/SHOW, maks 2000 baris, timeout 60 dtk |
-| `list_tables`, `describe_table` | Skema `public` (yang terbaca oleh `wrg_readonly`) |
+| `list_tables`, `describe_table` | Skema `public` + `kso` (Komite KSO, sejak migrasi 350; nama ditulis `kso.<tabel>`) |
 | `list_files`, `read_file`, `search_files` | `konteks/…` (memory + handbook) dan `repo/CLAUDE.md`, `repo/docs/…` |
 
 Tidak ada tool tulis. Lapisan baca-saja, dari yang paling kuat:
