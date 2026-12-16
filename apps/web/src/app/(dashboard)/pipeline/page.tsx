@@ -49,8 +49,8 @@ export default async function PipelinePage() {
           tab <b>Infografis</b> = grafik dari irisan filter yang sama.
         </p>
       </div>
-      {/* Panel approval Lost — hanya tampil bila user (HoD/admin) punya loss pending. */}
-      <LossApprovalPanel />
+      {/* Panel approval Lost — hanya tampil bila user (HoD/admin, izin Ubah) punya loss pending. */}
+      {!!me && featureAllowed(me, "/pipeline", "edit") && <LossApprovalPanel />}
       {hd && <ProgramHdCard data={hd} />}
       {data ? (
         <PipelineBoard data={data} isAdmin={isAdmin} bolehDemo={!!me && featureAllowed(me, "/demo-trial", "create")} />
