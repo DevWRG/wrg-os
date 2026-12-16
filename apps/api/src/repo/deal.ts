@@ -2,6 +2,7 @@ import { db } from "../db.js";
 import type { PlanCustomer } from "../parsers/plan.js";
 import type { ReportItem } from "../parsers/report.js";
 import { type DataScope, isRestricted } from "./access-scope.js";
+import { userCan } from "./rbac.js";
 import { enqueueDuplicateCustomerName, type DupNameCandidate } from "./hitl.js";
 import { accountIdDariTulisan } from "./akun-faskes.js";
 
@@ -732,12 +733,18 @@ export async function transitionStage(
 // AM (amOnly) TIDAK boleh — pemisahan tugas (bukan penilai loss deal sendiri).
 // Beda dari canWrite (yg izinkan AM utk deal-nya).
 //
+// `bolehUbah` = izin Ubah fitur Pipeline di Akses Grup. WAJIB, karena scope hanya
+// menjawab "boleh LIHAT deal mana": staf kantor (bukan AM, tanpa hod_key) mendapat
+// scope penuh. Tanpa izin ini grup yang cuma dicentang Lihat (Admin Sales) ikut
+// memutus Lost semua cabang — terjadi 15 Des 2026, 10 keputusan.
+//
 // WAJIB cermin listPendingLosses: apa pun yg tampil di antrean seseorang harus
 // bisa ia putuskan. Dulu tidak — scope tanpa cabang (HoD tanpa territory) melihat
 // SEMUA pending tapi tiap tombolnya balas 403.
-function canApprove(scope: DataScope, deal: { cabang: string | null }): boolean {
+export function canApprove(scope: DataScope, deal: { cabang: string | null }, bolehUbah: boolean): boolean {
   if (scope.superuser) return true;
   if (scope.amOnly) return false;
+  if (!bolehUbah) return false;
   // Mutasi wajib punya identitas (dicatat sbg changed_by). Panggilan tanpa
   // x-user-id boleh membaca antrean, tapi tidak boleh memutus.
   if (!scope.userId) return false;
@@ -745,6 +752,12 @@ function canApprove(scope: DataScope, deal: { cabang: string | null }): boolean 
     return !!deal.cabang && scope.cabangScope.includes(deal.cabang);
   }
   return true; // tanpa batas cabang — persis yg dilihat di antrean
+}
+
+/** Izin Ubah fitur Pipeline (matriks Akses Grup) — syarat memutus Lost. */
+async function bolehUbahPipeline(scope: DataScope): Promise<boolean> {
+  if (scope.superuser) return true;
+  return scope.userId ? userCan(scope.userId, "pipeline", "edit") : false;
 }
 
 /** Batas panjang catatan follow-up (karakter). */
@@ -810,6 +823,8 @@ export async function listPendingLosses(scope: DataScope): Promise<LossPending[]
   const sql = db();
   // AM tak berhak approve apa pun → kembalikan kosong tanpa query.
   if (!scope.superuser && scope.amOnly) return [];
+  // Tanpa izin Ubah → tak bisa memutus, jadi antreannya pun kosong (cermin canApprove).
+  if (scope.userId && !(await bolehUbahPipeline(scope))) return [];
   const cabangFilter =
     !scope.superuser && scope.cabangScope && scope.cabangScope.length > 0
       ? sql`AND d.cabang = ANY(${scope.cabangScope})`
@@ -881,7 +896,9 @@ export async function decideLoss(
   const cur = await sql`SELECT stage, cabang, loss_status FROM deal WHERE deal_id = ${dealId}`;
   if (cur.length === 0) throw new DealError(404, "deal tidak ditemukan");
   const deal = { cabang: cur[0].cabang ? String(cur[0].cabang) : null };
-  if (!canApprove(scope, deal)) throw new DealError(403, "hanya HoD/admin yang boleh memutus loss");
+  if (!canApprove(scope, deal, await bolehUbahPipeline(scope))) {
+    throw new DealError(403, "hanya HoD/admin dengan izin Ubah di Pipeline yang boleh memutus loss");
+  }
   if (String(cur[0].stage) !== "Closing-Lost" || String(cur[0].loss_status ?? "") !== "pending") {
     throw new DealError(409, "deal tidak dalam status loss pending");
   }
