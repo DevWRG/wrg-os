@@ -14,7 +14,7 @@
   "dependencies": {
     "@hono/node-server": "^1.19.19",
     "exceljs": "^4.4.0",
-    "hono": "^4.13.23",
+    "hono": "^5.0.2",
     "node-cron": "^4.6.0",
     "pdfkit": "^0.21.0",
     "postgres": "^4.3.0",
