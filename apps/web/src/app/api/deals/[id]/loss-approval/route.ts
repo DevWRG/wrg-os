@@ -6,9 +6,9 @@ export const dynamic = "force-dynamic";
 // Gateway → apps/api PATCH /deals/:id/loss-approval (putus loss pending). x-user-id
 // → backend guard (hanya HoD/admin). Body: { decision: "approved"|"rejected", note? }.
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  // Gerbang menu Pipeline (satu-satunya pemakai rute ini) — batas per deal
-  // (AM sendiri / HoD cabang / admin) tetap ditegakkan backend lewat x-user-id.
-  const g = await requireFeature("/pipeline", "view");
+  // Memutus Lost = aksi tulis → izin UBAH Pipeline, bukan sekadar Lihat. Batas
+  // per deal (HoD cabang / admin, AM ditolak) tetap ditegakkan backend.
+  const g = await requireFeature("/pipeline", "edit");
   if (!g.ok) return g.res;
   const me = g.me;
   const { id } = await ctx.params;
