@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { httpErrorMessage } from "@/lib/http-error";
 import { fmtRpRingkas } from "@/lib/format";
+import { keteranganLost } from "@/lib/loss-note";
 
 // F1-SPT panel approval Lost: HoD/admin memutus deal yg di-drag ke Closing-Lost
 // (loss_status='pending'). Approve → tetap Lost. Reject → deal balik ke stage
@@ -118,7 +119,9 @@ export function LossApprovalPanel() {
 
       {open && (
         <div className="px-3 pb-3 space-y-2">
-          {items.map((d) => (
+          {items.map((d) => {
+            const keterangan = keteranganLost(d.requested_note);
+            return (
             <div key={d.deal_id} className="rounded-md border bg-background p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -135,6 +138,10 @@ export function LossApprovalPanel() {
                 {d.am_id && <span className="text-muted-foreground">· {d.am_name ?? d.am_id}</span>}
                 <span className="text-muted-foreground">· diajukan {fmtDate(d.requested_at)}</span>
                 <span className="text-muted-foreground">· tolak → balik ke <b>{d.revert_stage}</b></span>
+              </div>
+              <div className="mt-2 text-sm whitespace-pre-wrap break-words">
+                <span className="text-xs text-muted-foreground">Keterangan: </span>
+                {keterangan ?? <span className="text-xs italic text-muted-foreground">tidak diisi pengaju</span>}
               </div>
 
               {errById[d.deal_id] && (
@@ -175,7 +182,8 @@ export function LossApprovalPanel() {
                 </div>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </Card>
