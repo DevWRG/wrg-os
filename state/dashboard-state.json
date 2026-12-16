@@ -1,11 +1,11 @@
 {
   "schemaVersion": "1.0.0",
-  "lastUpdate": "2026-12-15T00:00:13Z",
+  "lastUpdate": "2026-12-16T00:00:11Z",
   "generatedBy": "sync-state.sh (Warp cron/manual)",
   "production": {
-    "version": "v1.366.3",
-    "releasedAt": "2026-12-14T14:57:45Z",
-    "totalReleases": 761,
+    "version": "v1.368.0",
+    "releasedAt": "2026-12-15T18:05:55Z",
+    "totalReleases": 764,
     "goLiveDate": "2026-06-15"
   },
   "infrastructure": {
@@ -16,41 +16,41 @@
         "name": "wrg-prod-ai",
         "port": "8100",
         "status": "LIVE",
-        "uptime_sec": 32428
+        "uptime_sec": 21144
       },
       {
         "name": "wrg-prod-api",
         "port": "4100",
         "status": "LIVE",
-        "uptime_sec": 32428
+        "uptime_sec": 21144
       },
       {
         "name": "wrg-prod-web",
         "port": "3100",
         "status": "LIVE",
-        "uptime_sec": 32428
+        "uptime_sec": 21143
       },
       {
         "name": "wrg-prod-cftunnel",
         "port": null,
         "status": "LIVE",
-        "uptime_sec": 40411
+        "uptime_sec": 126809
       },
       {
         "name": "wrg-prod-deployhook",
         "port": null,
         "status": "LIVE",
-        "uptime_sec": 1105572
+        "uptime_sec": 1191970
       },
       {
         "name": "wrg-prod-mcp",
         "port": null,
         "status": "LIVE",
-        "uptime_sec": 32428
+        "uptime_sec": 21143
       }
     ],
     "servicesLive": 6,
-    "schedulerJobs": 33,
+    "schedulerJobs": 34,
     "cutoverMarkers": 22,
     "cutoverStatus": "TUNTAS"
   },
@@ -69,7 +69,7 @@
   },
   "_meta": {
     "source": "Auto-generated dari pm2 jlist + gh CLI + .env.prod",
-    "syncedAt": "2026-12-15T00:00:13Z",
+    "syncedAt": "2026-12-16T00:00:11Z",
     "host": "Mac-mini-Development.local"
   },
   "tooling": {
