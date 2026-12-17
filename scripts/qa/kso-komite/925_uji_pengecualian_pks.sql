@@ -66,10 +66,12 @@ select set_config('wrg.kso_user', 'u-dir', false), set_config('wrg.kso_peran', '
 select uji.harus_gagal('Menolak wajib alasan',
    format($q$select kso.app_putus_pengecualian_pks(%s, false, ' ')$q$, (select v from uji.d925 where k = 'e2')), 'ALASAN_WAJIB');
 select kso.app_putus_pengecualian_pks((select v::bigint from uji.d925 where k = 'e2'), false, 'Tenor terlalu panjang, negosiasi ulang');
+reset role;   -- 351: catatan_direksi tak lagi terbaca wrg_app langsung
 select uji.cek('Ditolak: status permintaan DITOLAK + catatan, rencana tetap Penawaran terbit',
    (select e.status = 'DITOLAK' and e.catatan_direksi = 'Tenor terlalu panjang, negosiasi ulang' and e.diputus_oleh = 'direksi:u-dir'
            and r.status = 'PENAWARAN_TERBIT'
       from kso.pengecualian_pks e join kso.rencana_kso r on r.id = e.rencana_id where e.id = (select v::bigint from uji.d925 where k = 'e2')));
+set role wrg_app;
 select uji.harus_gagal('Permintaan yang sudah diputus tidak bisa diputus lagi',
    format($q$select kso.app_putus_pengecualian_pks(%s, true, null)$q$, (select v from uji.d925 where k = 'e2')), 'PENGECUALIAN_SUDAH_DIPUTUS');
 

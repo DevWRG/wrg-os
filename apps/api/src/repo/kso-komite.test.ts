@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AKSI_TAB, GalatKso, PESAN_BERKAS_DIHAPUS, TAB_KSO, pathBerkasLampiran, putuskanIzin, refUntuk, terjemahGalatWeb, validasiAksi, type PenggunaKso } from "./kso-komite.js";
+import { AKSI_TAB, gabungCatatanDireksi, GalatKso, PESAN_BERKAS_DIHAPUS, TAB_KSO, pathBerkasLampiran, putuskanIzin, refUntuk, terjemahGalatWeb, validasiAksi, type PenggunaKso } from "./kso-komite.js";
 import { bolehUbahSusunan } from "./kso-komite-susunan.js";
 import type { Effective } from "./rbac.js";
 
@@ -9,17 +9,20 @@ const eff = (o: Partial<Effective> = {}): Effective => ({ superuser: false, grou
 const izin = (view: boolean, edit: boolean, active = true) => ({ active, view, create: false, edit, delete: false });
 
 test("superuser & role admin boleh (sama dengan canOrLegacy web; kecuali admin di tab direksi)", () => {
-  assert.equal(putuskanIzin(user(), eff({ superuser: true }), "direksi", "edit"), true);
+  assert.equal(putuskanIzin(user(), eff({ superuser: true }), "sekretariat", "edit"), true);
   assert.equal(putuskanIzin(user({ role: "admin" }), eff(), "teknik", "edit"), true);
 });
 
-test("role admin TIDAK otomatis lolos Putusan Direksi; superuser tetap lolos", () => {
+test("role admin TIDAK otomatis lolos Putusan Direksi; superuser hanya melihat, tak bisa memutus", () => {
   const ditolak = eff({ permissions: { "kso-komite-direksi": izin(false, false, false) } });
   assert.equal(putuskanIzin(user({ role: "admin" }), ditolak, "direksi", "view"), false);
   assert.equal(putuskanIzin(user({ role: "admin" }), eff(), "direksi", "view"), false);
   assert.equal(putuskanIzin(user({ role: "admin" }), eff({ permissions: { "kso-komite-direksi": izin(true, true, true) } }), "direksi", "edit"), true);
   assert.equal(putuskanIzin(user({ role: "admin" }), ditolak, "hod", "view"), true);
-  assert.equal(putuskanIzin(user({ role: "admin" }), eff({ superuser: true }), "direksi", "edit"), true);
+  assert.equal(putuskanIzin(user({ role: "admin" }), eff({ superuser: true }), "direksi", "view"), true);
+  for (const aksi of ["create", "edit", "delete"] as const)
+    assert.equal(putuskanIzin(user({ role: "admin" }), eff({ superuser: true }), "direksi", aksi), false, aksi);
+  assert.equal(putuskanIzin(user({ role: "direktur" }), eff({ superuser: true }), "direksi", "edit"), true);
 });
 
 test("matriks Akses Grup menentukan begitu fitur diatur — dua arah", () => {
@@ -60,8 +63,30 @@ test("validasi: DITAHAN wajib tiga kolom; mandat Direksi wajib lengkap; nomor se
   assert.match(validasiAksi("putus-direksi", { putusan: "SETUJU", lantai: 19000, target: 18000, tenor_maks: 36, capex_maks: 60e6, volume_min: 700 })!, /pembuka/);
   assert.equal(validasiAksi("putus-direksi", { putusan: "SETUJU", lantai: 18000, target: 19000, tenor_maks: 36, capex_maks: 60e6, volume_min: 700 }), null);
   assert.match(validasiAksi("putus-direksi", { putusan: "TOLAK" })!, /alasan/);
+  // 351: syarat punya kolom sendiri — mengisinya di catatan saja ditolak, karena catatan tak terbaca AM
+  const bersyarat = { putusan: "BERSYARAT", lantai: 18000, target: 19000, tenor_maks: 36, capex_maks: 60e6, volume_min: 700 };
+  assert.match(validasiAksi("putus-direksi", { ...bersyarat, catatan: "syarat di catatan" })!, /Syarat/);
+  assert.equal(validasiAksi("putus-direksi", { ...bersyarat, syarat: "Bayar 60 hari" }), null);
+  assert.match(validasiAksi("isi-syarat", { syarat: " " })!, /syarat/);
   assert.match(validasiAksi("serah-terima", { nomor_seri: "  " })!, /Nomor seri/);
   assert.match(validasiAksi("putus-hod", { keputusan: "mungkin" })!, /Setuju/);
+});
+
+test("351: catatan Direksi hanya sampai ke pembaca yang diizinkan database", () => {
+  const putusan = { putusan: "BERSYARAT", syarat: "Bayar 60 hari", at: "x" };
+  const restu = [{ id: 7, status: "DITOLAK" }, { id: 8, status: "DISETUJUI" }];
+  const ya = gabungCatatanDireksi(putusan, restu, { boleh: true, catatan: "rahasia", pengecualian: { "7": "alasan tolak" } });
+  assert.equal(ya.putusan?.catatan, "rahasia");
+  assert.deepEqual(ya.pengecualian.map((e) => e.catatan_direksi), ["alasan tolak", null]);
+  assert.equal(ya.terbatas, false);
+  for (const h of [{ boleh: false }, undefined]) {
+    const tidak = gabungCatatanDireksi(putusan, restu, h);
+    assert.equal(tidak.putusan?.catatan, null);
+    assert.equal(tidak.putusan?.syarat, "Bayar 60 hari");
+    assert.deepEqual(tidak.pengecualian.map((e) => e.catatan_direksi), [null, null]);
+    assert.equal(tidak.terbatas, true);
+  }
+  assert.equal(gabungCatatanDireksi(null, [], { boleh: true }).putusan, null);
 });
 
 test("galat database diterjemahkan, kode tak pernah bocor", () => {

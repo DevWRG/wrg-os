@@ -132,7 +132,9 @@ function IsiDetail({ tab, d, bolehAksi, jalankan, ruangTutup = false }: { tab: T
         </Blok>
       )}
       {d.putusan && <Blok judul="Putusan Direksi"><li><b>{d.putusan.putusan}</b> <span className="text-muted-foreground text-xs">{waktu(d.putusan.at)}</span>
-        <TeksKaya md={d.putusan.catatan} className="mt-0.5" /></li></Blok>}
+        <IsiPutusan d={d} /></li></Blok>}
+      {d.putusan?.putusan === "BERSYARAT" && !d.putusan.syarat && !d.catatan_direksi_terbatas && bolehAksi && (tab === "direksi" || tab === "sekretariat")
+        && <FormIsiSyarat jalankan={jalankan} />}
       {d.mandat && <Mandat d={d} />}
       <BagianRestu tab={tab} d={d} bolehAksi={bolehAksi} jalankan={jalankan} />
       <BagianSph tab={tab} d={d} />
@@ -527,7 +529,7 @@ function FormDireksi({ d, jalankan }: { d: Detail; jalankan: Jalankan }) {
   const awal = (x: number | null | undefined) => (x == null ? "" : String(Math.round(x)));
   const [f, setF] = useState({
     pembuka: awal(pembukaAwal(bulat100(g?.harga_am), r.harga_per_test)), lantai: awal(bulat100(g?.harga_forum)), target: awal(bulat100(g?.harga_hod)), tenor_maks: awal(r.tenor_bulan),
-    capex_maks: awal(r.capex), volume_min: r.volume_estimasi ? awal(Math.floor(r.volume_estimasi * 0.8)) : "", catatan: "",
+    capex_maks: awal(r.capex), volume_min: r.volume_estimasi ? awal(Math.floor(r.volume_estimasi * 0.8)) : "", catatan: "", syarat: "",
   });
   const isi = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const kolom: [keyof typeof f, string, string][] = [
@@ -548,10 +550,19 @@ function FormDireksi({ d, jalankan }: { d: Detail; jalankan: Jalankan }) {
           ))}
         </div>
       )}
-      {p && <><Label>{p === "TOLAK" ? "Alasan penolakan" : p === "BERSYARAT" ? "Syarat" : "Catatan (opsional)"}</Label><EditorTeks value={f.catatan} onChange={(v) => setF((x) => ({ ...x, catatan: v }))} /></>}
+      {p === "BERSYARAT" && (
+        <div><Label>Syarat (wajib)</Label>
+          <p className="text-muted-foreground mb-1 text-xs">{PETUNJUK_SYARAT}</p>
+          <EditorTeks value={f.syarat} onChange={(v) => setF((x) => ({ ...x, syarat: v }))} /></div>
+      )}
+      {p && (
+        <div><Label>{p === "TOLAK" ? "Alasan penolakan" : "Catatan (opsional)"}</Label>
+          <p className="text-muted-foreground mb-1 text-xs">Hanya terbaca Direksi dan Sekretaris KSO Forum.</p>
+          <EditorTeks value={f.catatan} onChange={(v) => setF((x) => ({ ...x, catatan: v }))} /></div>
+      )}
       {err && <p className="text-destructive text-sm">{err}</p>}
       <Button className="w-full sm:w-auto" disabled={!p || sibuk} onClick={() => go("putus-direksi", {
-        putusan: p, catatan: f.catatan, pembuka: angka(f.pembuka), lantai: angka(f.lantai), target: angka(f.target), tenor_maks: angka(f.tenor_maks),
+        putusan: p, catatan: f.catatan, syarat: p === "BERSYARAT" ? f.syarat : null, pembuka: angka(f.pembuka), lantai: angka(f.lantai), target: angka(f.target), tenor_maks: angka(f.tenor_maks),
         capex_maks: angka(f.capex_maks), volume_min: angka(f.volume_min),
       })}>Simpan putusan</Button>
     </Kotak>
@@ -599,13 +610,45 @@ function FormOpiniKomite({ awal, jalankan, onSelesai }: { awal: string; jalankan
   );
 }
 
-/** Catatan putusan Direktur — acuan Sekretariat/Admin saat menerbitkan SPH dan mencocokkan PKS (permintaan user 18 Nov 2026). */
+const PETUNJUK_SYARAT = "Terbaca AM, HOD, dan Admin Sales yang membuka usulan ini. Jangan tulis margin atau HPP di sini.";
+
+/** 351: syarat terbaca semua; catatan hanya Direksi & Sekretaris KSO Forum (API tidak mengirimnya ke yang lain). */
+function IsiPutusan({ d }: { d: Detail }) {
+  const p = d.putusan;
+  if (!p) return null;
+  return (
+    <div className="mt-1 space-y-1">
+      {p.putusan === "BERSYARAT" && (p.syarat
+        ? <div><span className="text-muted-foreground text-xs">Syarat:</span><TeksKaya md={p.syarat} /></div>
+        : <p className="text-xs text-amber-700 dark:text-amber-400">Syarat belum disalin dari catatan Direktur — tanyakan ke Sekretaris KSO Forum.</p>)}
+      {d.catatan_direksi_terbatas
+        ? <p className="text-muted-foreground text-xs">Catatan Direktur hanya terbaca Direksi dan Sekretaris KSO Forum.</p>
+        : p.catatan?.trim() && <div><span className="text-muted-foreground text-xs">Catatan Direktur:</span><TeksKaya md={p.catatan} /></div>}
+    </div>
+  );
+}
+
+/** 351: putusan Bersyarat lama — syaratnya masih di catatan; disalin sekali ke kolom Syarat. */
+function FormIsiSyarat({ jalankan }: { jalankan: Jalankan }) {
+  const { sibuk, err, go } = useKirim(jalankan);
+  const [syarat, setSyarat] = useState("");
+  return (
+    <Kotak judul="Salin syarat dari catatan Direktur">
+      <p className="text-muted-foreground text-xs">{PETUNJUK_SYARAT} Tidak bisa diubah sesudah disimpan.</p>
+      <EditorTeks value={syarat} onChange={setSyarat} />
+      {err && <p className="text-destructive text-sm">{err}</p>}
+      <Button disabled={sibuk || !teksPolos(syarat).trim()} onClick={() => go("isi-syarat", { syarat })}>Simpan syarat</Button>
+    </Kotak>
+  );
+}
+
+/** Syarat & catatan putusan Direktur — acuan Sekretariat/Admin saat menerbitkan SPH dan mencocokkan PKS (permintaan user 18 Nov 2026). */
 function CatatanDirektur({ d }: { d: Detail }) {
-  if (!d.putusan?.catatan?.trim()) return null;
+  if (!d.putusan || (d.putusan.putusan !== "BERSYARAT" && !d.putusan.catatan?.trim())) return null;
   return (
     <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm dark:border-sky-900 dark:bg-sky-950/40">
-      <span className="font-semibold">Catatan putusan Direktur</span> <span className="text-muted-foreground text-xs">({d.putusan.putusan} · {waktu(d.putusan.at)})</span>
-      <TeksKaya md={d.putusan.catatan} className="mt-1" />
+      <span className="font-semibold">Putusan Direktur</span> <span className="text-muted-foreground text-xs">({d.putusan.putusan} · {waktu(d.putusan.at)})</span>
+      <IsiPutusan d={d} />
     </div>
   );
 }
@@ -701,6 +744,7 @@ function BagianRestu({ tab, d, bolehAksi, jalankan }: { tab: TabKso; d: Detail; 
           <p className="text-red-700 dark:text-red-400">{e.selisih}</p>
           <div><span className="text-muted-foreground text-xs">Alasan Sekretariat:</span><TeksKaya md={e.alasan} /></div>
           {e.catatan_direksi && <div><span className="text-muted-foreground text-xs">Catatan Direktur ({waktu(e.diputus_at)}):</span><TeksKaya md={e.catatan_direksi} /></div>}
+          {d.catatan_direksi_terbatas && e.diputus_at && <p className="text-muted-foreground text-xs">Catatan Direktur hanya terbaca Direksi dan Sekretaris KSO Forum.</p>}
           {tab === "direksi" && bolehAksi && e.status === "MENUNGGU" && <FormPutusRestu id={e.id} jalankan={jalankan} />}
         </div>
       ))}

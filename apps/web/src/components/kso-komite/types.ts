@@ -83,7 +83,9 @@ export interface Detail {
     klausul_dilarang: string[]; klausul_wajib: string[]; berlaku_sampai: string; sumber: string;
   } | null;
   usulan: { usulan: string; syarat: { isi: string; tipe: string }[] | null; data_kurang: string | null; pemilik: string | null; tanggal_kembali: string | null; alasan: string | null; at: string }[];
-  putusan: { putusan: string; catatan: string | null; at: string } | null;
+  /** 351: catatan null bila pembaca bukan Direksi/Sekretaris KSO (lihat catatan_direksi_terbatas); syarat terbaca semua. */
+  putusan: { putusan: string; syarat: string | null; catatan: string | null; at: string } | null;
+  catatan_direksi_terbatas?: boolean;
   riwayat: { dari: string | null; ke: string; oleh: string | null; oleh_peran: string | null; oleh_nama: string | null; at: string }[];
   forum: { forum_id: number; tanggal: string } | null;
   /** pilihan centang form PKS: klausul khusus RS */
