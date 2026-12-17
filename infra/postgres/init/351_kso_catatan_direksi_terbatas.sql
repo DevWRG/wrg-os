@@ -29,6 +29,7 @@ create table if not exists kso.catatan_direksi_log (
   id          bigserial primary key,
   rencana_id  bigint not null references kso.rencana_kso(id) on delete cascade,
   user_id     text not null,            -- app_user.id
+  nama        text,                     -- disalin saat dibuka: connector (wrg_readonly) tak boleh membaca app_user
   peran       text,                     -- peran tab yang sedang dibuka
   at          timestamptz not null default now()
 );
@@ -72,7 +73,8 @@ begin
   select jsonb_object_agg(id::text, catatan_direksi) into v_pks from kso.pengecualian_pks
    where rencana_id = p_id and nullif(btrim(catatan_direksi), '') is not null;
   if v_catatan is not null or v_pks is not null then
-    insert into kso.catatan_direksi_log (rencana_id, user_id, peran) values (p_id, kso.uid_saya(), kso.peran_saya());
+    insert into kso.catatan_direksi_log (rencana_id, user_id, nama, peran)
+    select p_id, kso.uid_saya(), coalesce(u.name, u.email), kso.peran_saya() from public.app_user u where u.id::text = kso.uid_saya();
   end if;
   return jsonb_build_object('boleh', true, 'catatan', v_catatan, 'pengecualian', coalesce(v_pks, '{}'::jsonb));
 end $$;

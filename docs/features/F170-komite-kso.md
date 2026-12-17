@@ -357,7 +357,7 @@ miring, coret, judul/subjudul, daftar berbutir & bernomor, kutipan, tautan, tabe
 - **Kolom `syarat`** (wajib untuk putusan Bersyarat) terpisah dari catatan. Putusan Bersyarat sebelum 351 disalin sekali oleh
   Direksi/Sekretaris lewat form di detail usulan (aksi `isi-syarat`); tak bisa ditimpa.
 - **Log pembuka** `kso.catatan_direksi_log`: satu baris tiap detail usulan bercatatan dibuka pembaca di dashboard. Cek:
-  `select l.at, u.name, r.nomor, l.peran from kso.catatan_direksi_log l join public.app_user u on u.id::text = l.user_id
-   join kso.rencana_kso r on r.id = l.rencana_id order by l.at desc`
+  `select l.at, l.nama, r.nomor, l.peran from kso.catatan_direksi_log l join kso.rencana_kso r on r.id = l.rencana_id order by l.at desc`
+  (nama disalin ke log karena connector/`wrg_readonly` tak boleh membaca `app_user`)
 - **Di luar log**: pembacaan lewat `wrg_readonly` (connector Direktur) — jejaknya di log audit connector — dan akses langsung ke server.
 - Uji: `scripts/qa/kso-komite/929_uji_catatan_direksi.sql`, `apps/api/src/repo/kso-komite.test.ts`.

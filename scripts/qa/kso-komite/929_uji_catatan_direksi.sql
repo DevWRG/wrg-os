@@ -2,10 +2,11 @@
 -- terbaca semua. DB UJI saja, sesudah 928. Akun fiktif.
 \set ON_ERROR_STOP on
 set timezone = 'UTC';
-create table if not exists public.app_user (id text primary key, role text not null, active boolean not null default true);
-insert into public.app_user (id, role, active) values
-  ('u-dir929', 'direktur', true), ('u-sek929', 'user', true), ('u-adm929', 'admin', true), ('u-cad929', 'user', true),
-  ('u-dirnon929', 'direktur', false);
+create table if not exists public.app_user (id text primary key, email text, name text, role text not null, active boolean not null default true);
+insert into public.app_user (id, email, name, role, active) values
+  ('u-dir929', 'dir@uji.local', 'Direktur Uji', 'direktur', true), ('u-sek929', 'sek@uji.local', null, 'user', true),
+  ('u-adm929', 'adm@uji.local', 'Admin Uji', 'admin', true), ('u-cad929', 'cad@uji.local', 'Cadangan Uji', 'user', true),
+  ('u-dirnon929', 'non@uji.local', 'Direktur Nonaktif', 'direktur', false);
 update public.kso_komite_pemegang set selesai = current_date where jabatan_kode in ('sekretaris_kso','cadangan_sekretaris_kso') and selesai is null;
 insert into public.kso_komite_pemegang (jabatan_kode, user_id, mulai, dicatat_oleh) values
   ('sekretaris_kso', 'u-sek929', current_date, 'uji'), ('cadangan_sekretaris_kso', 'u-cad929', current_date, 'uji');
@@ -64,6 +65,8 @@ reset role;
 select uji.cek('Log berisi tepat dua pembukaan (Direktur, Sekretaris); yang ditolak tidak tercatat sebagai pembaca',
   (select array_agg(user_id || '/' || peran order by id) = '{u-dir929/direksi,u-sek929/sekretaris}' from kso.catatan_direksi_log));
 set role wrg_readonly;
+select uji.cek('Nama pembuka terbaca connector tanpa akses app_user (nama kosong → email)',
+  (select array_agg(nama order by id) = array['Direktur Uji', 'sek@uji.local'] from kso.catatan_direksi_log));
 select uji.cek('Log & catatan terbaca connector Direktur (wrg_readonly)',
   (select count(*) = 2 from kso.catatan_direksi_log) and exists (select 1 from kso.putusan_direksi_catatan where catatan = 'rahasia Direksi'));
 reset role;
