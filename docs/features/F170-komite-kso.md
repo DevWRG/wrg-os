@@ -346,3 +346,18 @@ miring, coret, judul/subjudul, daftar berbutir & bernomor, kutipan, tautan, tabe
   (`alasan_forum`) memakai `teksPolos` (`apps/web/src/lib/teks-polos.ts` ↔ `apps/api/src/lib/teks-polos.ts`).
 - Isian pendek tetap kotak biasa: siapa melengkapi, tanggal, nomor seri, catatan Bottom Line, nama jabatan.
 - Migrasi 331: batas catatan "loloskan ke forum" 500 → 5.000 huruf (markdown bertabel).
+
+## Catatan putusan Direksi terbatas + log pembuka (migrasi 351, mandat Direktur Des 2026)
+
+- **Pembaca catatan** (`putusan_direksi_catatan.catatan`, `pengecualian_pks.catatan_direksi`): akun aktif ber-role `direktur` dan
+  pemegang aktif jabatan `sekretaris_kso` di Susunan Komite. Admin, superuser, Ketua, dan Cadangan Sekretaris tidak termasuk.
+  Yang lain melihat status, putusan, waktunya, dan **Syarat**.
+- **Ditegakkan database**: `wrg_app` tak punya hak SELECT pada kedua kolom itu; satu-satunya jalan = `kso.app_catatan_direksi`.
+  Jangan `grant select on all tables in schema kso to wrg_app` (membuka lagi; dijaga uji 929).
+- **Kolom `syarat`** (wajib untuk putusan Bersyarat) terpisah dari catatan. Putusan Bersyarat sebelum 351 disalin sekali oleh
+  Direksi/Sekretaris lewat form di detail usulan (aksi `isi-syarat`); tak bisa ditimpa.
+- **Log pembuka** `kso.catatan_direksi_log`: satu baris tiap detail usulan bercatatan dibuka pembaca di dashboard. Cek:
+  `select l.at, u.name, r.nomor, l.peran from kso.catatan_direksi_log l join public.app_user u on u.id::text = l.user_id
+   join kso.rencana_kso r on r.id = l.rencana_id order by l.at desc`
+- **Di luar log**: pembacaan lewat `wrg_readonly` (connector Direktur) — jejaknya di log audit connector — dan akses langsung ke server.
+- Uji: `scripts/qa/kso-komite/929_uji_catatan_direksi.sql`, `apps/api/src/repo/kso-komite.test.ts`.

@@ -13,7 +13,8 @@ Sebelum menulis SQL untuk pertanyaan bisnis, baca dulu repo/CLAUDE.md dan kontek
 - Kolom mirror Accurate bisa string kosong, bukan NULL — pakai NULLIF(x,'').
 - Nomor minggu WatchPoint = ISO-8601.
 - Komite KSO ada di schema kso (kso.rencana_kso, kso.v_antrean, kso.putusan_direksi_catatan, …):
-  status usulan = kso.rencana_kso.status; tulis nama tabel lengkap dengan awalan kso.
+  status usulan = kso.rencana_kso.status; siapa membuka catatan putusan Direksi di dashboard =
+  kso.catatan_direksi_log (user_id = public.app_user.id::text, at = waktu); tulis nama tabel lengkap dengan awalan kso.
 Pakai search_files untuk mencari istilah di dokumen. Semua query dicatat (audit).
 Tidak ada akses tulis: INSERT/UPDATE/DELETE/DDL ditolak database.`;
 
