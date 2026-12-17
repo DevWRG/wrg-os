@@ -46,14 +46,15 @@ export interface PenggunaKso {
 /**
  * Keputusan izin tab — meniru apps/web/src/lib/perms.ts canOrLegacy() PERSIS, supaya tab yang
  * tampil di web tak pernah berujung 403 di API (dan sebaliknya):
- *   superuser / role admin → boleh · fitur sudah diatur di matriks → matriks menentukan ·
+ *   superuser / role admin → boleh (tab direksi: superuser hanya melihat) · fitur sudah diatur di matriks → matriks menentukan ·
  *   user tanpa grup → tidak · selain itu → gate lama (identitas).
  * Gate lama sengaja sempit: AM (am_id) untuk Rencana Saya, HOD (hod_key) untuk tab HOD, Direktur
  * untuk Putusan Direksi; tab lain TERTUTUP sampai dicentang di Akses Grup (fitur baru default tertutup).
  */
 export function putuskanIzin(u: PenggunaKso, eff: Effective, tab: TabKso, aksi: Action): boolean {
   const f = TAB_KSO[tab].fitur;
-  if (eff.superuser) return true;
+  // Memutus atas nama Direksi = Direktur saja; superuser hanya melihat tab ini (keputusan Direktur 17 Des 2026)
+  if (eff.superuser) return tab !== "direksi" || aksi === "view" || u.role === "direktur";
   // Putusan Direksi TIDAK ikut konvensi "admin lolos semua" (keputusan Direktur 20 Okt): role admin
   // dipakai juga oleh HOD (Mufid), jadi tab ini hanya lewat centang Akses Grup / role direktur.
   if (u.role === "admin" && tab !== "direksi") return true;
@@ -302,6 +303,21 @@ export async function daftarTab(userId: string, tab: TabKso): Promise<Record<str
   });
 }
 
+/** Hasil kso.app_catatan_direksi (351). */
+export interface HasilCatatanDireksi { boleh: boolean; catatan?: string | null; pengecualian?: Record<string, string> }
+
+/** Tempelkan catatan Direksi ke putusan & permintaan restu. Bukan pembaca → catatan null + terbatas = true. */
+export function gabungCatatanDireksi(
+  putusan: Record<string, unknown> | null, pengecualian: Record<string, unknown>[], h: HasilCatatanDireksi | undefined,
+): { putusan: Record<string, unknown> | null; pengecualian: Record<string, unknown>[]; terbatas: boolean } {
+  const boleh = h?.boleh === true;
+  return {
+    putusan: putusan && { ...putusan, catatan: boleh ? h?.catatan ?? null : null },
+    pengecualian: pengecualian.map((e) => ({ ...e, catatan_direksi: boleh ? h?.pengecualian?.[String(e.id)] ?? null : null })),
+    terbatas: !boleh,
+  };
+}
+
 export async function detailRencana(userId: string, tab: TabKso, id: number): Promise<Record<string, unknown>> {
   let mode = null as ModeSaring | null;
   const d = await sebagaiPengguna(userId, tab, "view", async (tx, u, eff) => {
@@ -341,7 +357,8 @@ export async function detailRencana(userId: string, tab: TabKso, id: number): Pr
       tx`select harga_lantai::float8, harga_target::float8, harga_pembuka::float8, volume_terbukti, tenor_maks_bulan, capex_maks::float8,
                 volume_minimum, klausul_dilarang, klausul_wajib, berlaku_sampai::text, sumber from kso.mandat where rencana_id = ${id}`,
       tx`select usulan::text, syarat, mandat_usulan, data_kurang, pemilik, tanggal_kembali::text, alasan, at::text from kso.usulan_komite_catatan where rencana_id = ${id} order by at`,
-      tx`select putusan::text, catatan, at::text from kso.putusan_direksi_catatan where rencana_id = ${id}`,
+      // 351: kolom catatan tertutup untuk wrg_app — dibaca lewat kso.app_catatan_direksi di bawah
+      tx`select putusan::text, syarat, at::text from kso.putusan_direksi_catatan where rencana_id = ${id}`,
       tx`select s.dari::text, s.ke::text, s.oleh, s.oleh_peran, s.oleh_user, s.at::text
            from kso.riwayat_status s where s.rencana_id = ${id} order by s.at`,
       tx`select ai.forum_id::int, f.tanggal::text from kso.agenda_item ai join kso.forum f on f.id = ai.forum_id where ai.rencana_id = ${id} order by f.tanggal desc limit 1`,
@@ -361,11 +378,14 @@ export async function detailRencana(userId: string, tab: TabKso, id: number): Pr
     const sph = await daftarSphKso(tx, id);
     // 337: permintaan restu Direktur atas PKS yang menyimpang dari putusan (terbaru dulu)
     const pengecualian = (await tx`select id::int, harga_deal::float8 as harga_deal, tenor_bulan, volume_minimum, klausul, selisih, alasan, status,
-                                          diminta_oleh, diminta_at::text, diputus_oleh, diputus_at::text, catatan_direksi
+                                          diminta_oleh, diminta_at::text, diputus_oleh, diputus_at::text
                                      from kso.pengecualian_pks where rencana_id = ${id} order by diminta_at desc, id desc`)
       .map((e) => ({ ...e, selisih: terjemahGalatWeb(String(e.selisih)).pesan }));
+    // 351: catatan putusan Direksi hanya untuk Direksi & Sekretaris KSO (diperiksa & dicatat database)
+    const [cat] = await tx`select kso.app_catatan_direksi(${id}) as hasil`;
+    const berCatatan = gabungCatatanDireksi(putusan[0] ?? null, pengecualian, cat?.hasil as HasilCatatanDireksi | undefined);
     const pemutus = TAB_SPH_TTD.includes(tab) ? await pemutusDireksi(tx, id) : null;
-    return { rencana: r, sph, pengecualian, pemutus_direksi: pemutus, gerbang, pendukung, klausul, pendapat, mandat: mandat[0] ?? null, usulan, putusan: putusan[0] ?? null, riwayat,
+    return { rencana: r, sph, pengecualian: berCatatan.pengecualian, catatan_direksi_terbatas: berCatatan.terbatas, pemutus_direksi: pemutus, gerbang, pendukung, klausul, pendapat, mandat: mandat[0] ?? null, usulan, putusan: berCatatan.putusan, riwayat,
              forum: agendaItem[0] ?? null, klausul_khusus: klausulKhusus, angka_gpm: angkaGpm ?? null,
              lampiran_terakhir: lampiran[0] ?? null, lampiran, kurang: kd ? kurangDari(kd) : [],
              ...(faskesSaranMaster ? { faskes_saran_master: faskesSaranMaster } : {}) };
@@ -524,7 +544,7 @@ export async function riwayatForum(userId: string, tab: TabKso): Promise<Record<
 
 export type AksiKso =
   | "putus-hod" | "pendapat-hod" | "usulkan" | "tarik" | "putus-direksi" | "pks" | "penawaran" | "kalah" | "serah-terima"
-  | "verifikasi-volume" | "tautkan-faskes" | "loloskan-forum" | "minta-pengecualian-pks" | "putus-pengecualian-pks" | "opini-komite";
+  | "verifikasi-volume" | "tautkan-faskes" | "loloskan-forum" | "minta-pengecualian-pks" | "putus-pengecualian-pks" | "opini-komite" | "isi-syarat";
 
 /**
  * Aksi → tab yang berwenang, urut prioritas. Satu aksi bisa dari lebih dari satu tab (penawaran &
@@ -552,6 +572,8 @@ export const AKSI_TAB: Record<AksiKso, TabKso[]> = {
   "putus-pengecualian-pks": ["direksi"],
   // 338: opini Komite untuk usulan Zona Direktur (bahan putusan Direktur)
   "opini-komite": ["agenda"],
+  // 351: putusan BERSYARAT lama — syaratnya disalin dari catatan ke kolom Syarat (sekali)
+  "isi-syarat": ["direksi", "sekretariat"],
 };
 export function isAksiKso(a: string): a is AksiKso {
   return a in AKSI_TAB;
@@ -590,7 +612,7 @@ export function validasiAksi(aksi: AksiKso, b: Record<string, unknown>): string 
       for (const [k, l] of [["lantai", "harga lantai"], ["target", "harga pembuka"], ["tenor_maks", "tenor maksimal"], ["capex_maks", "capex maksimal"], ["volume_min", "volume minimum"]] as const)
         if (angka(b[k]) === null) return `Mandat wajib lengkap: ${l} belum diisi.`;
       if ((angka(b.target) ?? 0) < (angka(b.lantai) ?? 0)) return "Harga pembuka tidak boleh di bawah harga lantai.";
-      if (p === "BERSYARAT" && !teks(b.catatan)) return "Putusan bersyarat wajib menyebut syaratnya di catatan.";
+      if (p === "BERSYARAT" && !teks(b.syarat)) return "Putusan bersyarat wajib mengisi kolom Syarat.";
       return null;
     }
     case "pks":
@@ -622,6 +644,8 @@ export function validasiAksi(aksi: AksiKso, b: Record<string, unknown>): string 
       if (!Number.isInteger(b.pengecualian_id)) return "Permintaan restu tidak dikenal.";
       if (typeof b.setuju !== "boolean") return "Pilih: setujui atau tolak.";
       return b.setuju || teks(b.catatan) ? null : "Menolak wajib disertai alasan.";
+    case "isi-syarat":
+      return teks(b.syarat) && String(b.syarat).length <= 5000 ? null : "Tulis syaratnya (paling panjang 5.000 huruf).";
     case "loloskan-forum":
       return b.alasan == null || (typeof b.alasan === "string" && b.alasan.length <= 5000) ? null : "Catatan paling panjang 5.000 huruf.";
     case "tautkan-faskes":
@@ -660,6 +684,8 @@ export function terjemahGalatWeb(m: string): { status: number; pesan: string } {
     [/OPINI_TERLALU_PANJANG/, 400, "Opini paling panjang 20.000 huruf."],
     [/PKS_SUDAH_COCOK/, 409, "PKS cocok dengan putusan — tidak perlu restu, catat langsung dengan Cocokkan & simpan."],
     [/BUKAN_TAHAP_PKS/, 409, "Usulan ini tidak sedang di tahap PKS (penawaran terbit)."],
+    [/SYARAT_WAJIB/, 400, "Syarat wajib diisi."],
+    [/SYARAT_TIDAK_BISA_DIISI/, 409, "Syarat sudah terisi, atau putusannya bukan Bersyarat."],
     [/PENGECUALIAN_SUDAH_DIPUTUS/, 409, "Permintaan restu ini sudah diputus."],
     [/PENGECUALIAN_TIDAK_ADA/, 404, "Permintaan restu tidak ada."],
     [/ALASAN_WAJIB/, 400, "Alasan wajib diisi."],
@@ -730,7 +756,7 @@ export async function jalankanAksi(userId: string, id: number, aksi: AksiKso, b:
           const dilarang = Array.isArray(b.klausul_dilarang) ? b.klausul_dilarang.map(String) : [];
           const [r] = await tx`select kso.app_putus_direksi(${id}, ${String(b.putusan)}::kso.putusan_direksi, ${teks(b.catatan)},
                      ${angka(b.lantai)}, ${angka(b.target)}, ${angka(b.tenor_maks)}, ${angka(b.capex_maks)}, ${angka(b.volume_min)}, ${dilarang},
-                     ${angka(b.pembuka)})::text as status`;
+                     ${angka(b.pembuka)}, ${teks(b.syarat)})::text as status`;
           return { status: r.status };
         }
         case "pks": {
@@ -771,6 +797,9 @@ export async function jalankanAksi(userId: string, id: number, aksi: AksiKso, b:
           const [r] = await tx`select kso.app_putus_pengecualian_pks(${Number(b.pengecualian_id)}, ${b.setuju === true}, ${teks(b.catatan)}) as hasil`;
           return { ok: true, hasil: r.hasil };
         }
+        case "isi-syarat":
+          await tx`select kso.app_isi_syarat_putusan(${id}, ${teks(b.syarat)})`;
+          return { ok: true };
         case "loloskan-forum": {
           const [r] = await tx`select kso.app_loloskan_ke_forum(${id}, ${teks(b.alasan)}) as nomor`;
           return { ok: true, nomor: r.nomor };
