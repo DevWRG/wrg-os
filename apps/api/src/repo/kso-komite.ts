@@ -46,14 +46,15 @@ export interface PenggunaKso {
 /**
  * Keputusan izin tab — meniru apps/web/src/lib/perms.ts canOrLegacy() PERSIS, supaya tab yang
  * tampil di web tak pernah berujung 403 di API (dan sebaliknya):
- *   superuser / role admin → boleh · fitur sudah diatur di matriks → matriks menentukan ·
+ *   superuser / role admin → boleh (tab direksi: superuser hanya melihat) · fitur sudah diatur di matriks → matriks menentukan ·
  *   user tanpa grup → tidak · selain itu → gate lama (identitas).
  * Gate lama sengaja sempit: AM (am_id) untuk Rencana Saya, HOD (hod_key) untuk tab HOD, Direktur
  * untuk Putusan Direksi; tab lain TERTUTUP sampai dicentang di Akses Grup (fitur baru default tertutup).
  */
 export function putuskanIzin(u: PenggunaKso, eff: Effective, tab: TabKso, aksi: Action): boolean {
   const f = TAB_KSO[tab].fitur;
-  if (eff.superuser) return true;
+  // Memutus atas nama Direksi = Direktur saja; superuser hanya melihat tab ini (keputusan Direktur 17 Des 2026)
+  if (eff.superuser) return tab !== "direksi" || aksi === "view" || u.role === "direktur";
   // Putusan Direksi TIDAK ikut konvensi "admin lolos semua" (keputusan Direktur 20 Okt): role admin
   // dipakai juga oleh HOD (Mufid), jadi tab ini hanya lewat centang Akses Grup / role direktur.
   if (u.role === "admin" && tab !== "direksi") return true;

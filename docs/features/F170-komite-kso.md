@@ -352,6 +352,7 @@ miring, coret, judul/subjudul, daftar berbutir & bernomor, kutipan, tautan, tabe
 - **Pembaca catatan** (`putusan_direksi_catatan.catatan`, `pengecualian_pks.catatan_direksi`): akun aktif ber-role `direktur` dan
   pemegang aktif jabatan `sekretaris_kso` di Susunan Komite. Admin, superuser, Ketua, dan Cadangan Sekretaris tidak termasuk.
   Yang lain melihat status, putusan, waktunya, dan **Syarat**.
+- **Memutus di tab Putusan Direksi = Direktur saja** (atau centang eksplisit di Akses Grup). Superuser hanya melihat tab itu.
 - **Ditegakkan database**: `wrg_app` tak punya hak SELECT pada kedua kolom itu; satu-satunya jalan = `kso.app_catatan_direksi`.
   Jangan `grant select on all tables in schema kso to wrg_app` (membuka lagi; dijaga uji 929).
 - **Kolom `syarat`** (wajib untuk putusan Bersyarat) terpisah dari catatan. Putusan Bersyarat sebelum 351 disalin sekali oleh
