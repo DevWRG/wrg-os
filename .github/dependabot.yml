@@ -22,6 +22,11 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@hono/node-server"
         update-types: ["version-update:semver-major"]
+      # hono 5 harus naik BARENG @hono/node-server 2 (1.x hanya menerima hono ^4)
+      # yang major-nya ditunda di atas; c.req.json() juga jadi `unknown` ->
+      # 76 error tsc di apps/api/src/index.ts (#2613).
+      - dependency-name: "hono"
+        update-types: ["version-update:semver-major"]
 
   # GitHub Actions — gabung semua.
   - package-ecosystem: "github-actions"
