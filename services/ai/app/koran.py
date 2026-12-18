@@ -902,7 +902,9 @@ _OCR_SYSTEM = (
     "Balas HANYA dengan JSON valid (tanpa markdown code-fence, tanpa penjelasan), "
     "bentuk persis:\n"
     '{"no_rekening": string|null, "nama_pemilik": string|null, '
-    '"tanggal": "YYYY-MM-DD"|null, "saldo_awal": number|null, "saldo_akhir": number|null, '
+    '"tanggal": "YYYY-MM-DD"|null, "periode_dari": "YYYY-MM-DD"|null, '
+    '"periode_sampai": "YYYY-MM-DD"|null, "dicetak": "YYYY-MM-DD HH:MM:SS"|null, '
+    '"saldo_awal": number|null, "saldo_akhir": number|null, '
     '"total_debit_tercetak": number|null, "total_kredit_tercetak": number|null, '
     '"lines": [{"waktu": string|null, "deskripsi": string, "debit": number, '
     '"kredit": number, "saldo": number|null, "referensi": string|null}]}\n'
@@ -918,6 +920,13 @@ _OCR_SYSTEM = (
     "dicetak di dokumen (Total Debit / Total Credit / Total Amount Credited / "
     "Total Kredit / Total Debet). JANGAN dihitung sendiri dari penjumlahan baris — "
     "angka itu dipakai untuk memeriksa hasil bacaanmu.\n"
+    "- tanggal = tanggal MUTASI: tanggal di Periode / kolom tanggal transaksi. "
+    "periode_dari/periode_sampai = rentang Periode yang tercetak. dicetak = "
+    "Tanggal Download / Tanggal Cetak / Print Date. JANGAN pernah mengisi tanggal "
+    "atau waktu baris dari Tanggal Download/Cetak — koran pagi diunduh SEHARI "
+    "SESUDAH tanggal mutasinya.\n"
+    "- waktu baris diisi HANYA kalau jam dicetak di baris itu sendiri; kalau "
+    "baris hanya mencetak tanggal (tanpa jam), isi waktu null.\n"
     "- Kalau sebuah nilai tidak terbaca, isi null. JANGAN mengarang angka."
 )
 
@@ -969,6 +978,9 @@ def parse_ocr_json(text: str) -> Dict[str, Any]:
         "no_rekening": data.get("no_rekening"),
         "nama_pemilik": data.get("nama_pemilik"),
         "tanggal": data.get("tanggal"),
+        "periode_dari": data.get("periode_dari"),
+        "periode_sampai": data.get("periode_sampai"),
+        "dicetak": data.get("dicetak"),
         "saldo_awal": _as_float(data.get("saldo_awal")),
         "saldo_akhir": _as_float(data.get("saldo_akhir")),
         "total_debit_tercetak": _as_float(data.get("total_debit_tercetak")),
@@ -986,7 +998,7 @@ def merge_ocr_pages(pages: List[Dict[str, Any]]) -> Dict[str, Any]:
     dokumen, dan halaman lanjutan sering mengulang kop tanpa total.
     """
     out: Dict[str, Any] = {"lines": []}
-    head_keys = ("no_rekening", "nama_pemilik", "tanggal", "saldo_awal")
+    head_keys = ("no_rekening", "nama_pemilik", "tanggal", "periode_dari", "periode_sampai", "dicetak", "saldo_awal")
     tail_keys = ("saldo_akhir", "total_debit_tercetak", "total_kredit_tercetak")
     for p in pages:
         for kk in head_keys:
@@ -1003,6 +1015,58 @@ def merge_ocr_pages(pages: List[Dict[str, Any]]) -> Dict[str, Any]:
     if errs:
         out["parse_error"] = "; ".join(errs)
     return out
+
+
+_TGL_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_JAM = re.compile(r"(\d{1,2})[:.](\d{2})[:.](\d{2})")
+
+
+def _tgl(x: Any) -> Optional[str]:
+    s = str(x or "").strip()[:10]
+    return s if _TGL_ISO.match(s) else None
+
+
+def rapikan_tanggal_ocr(res: Dict[str, Any]) -> Dict[str, Any]:
+    """Tanggal statement hasil OCR ditentukan dari PERIODE tercetak, bukan
+    dari tebakan model; jam download tidak boleh menjadi jam mutasi.
+
+    Insiden 18 Des 2026: koran Bank Index 17/12 berupa PDF gambar dibaca OCR
+    sebagai tanggal 18 Des (dari 'Tanggal Download 18-Dec-2026 / 09:04:02'),
+    dan jam 09:04:02 itu ditulis ke setiap baris. Puteran Rp 511 jt INDEX 131
+    → 890 kehilangan pasangannya dan resume dua hari ikut salah.
+
+    - Periode satu hari → itulah tanggalnya (menimpa jawaban model).
+    - Periode >1 hari → aturan yang sama dgn parser HANA/NIAGA (_tanggal_periode).
+    - Tanpa periode, tanggal == tanggal cetak → ditolak (tanggal None +
+      parse_error): itu persis bentuk salah baca di atas, dan apps/api menolak
+      statement tanpa tanggal alih-alih menyimpannya di hari yang salah.
+    - Jam baris yang sama dengan jam cetak dibuang (waktu → None).
+    """
+    dari, sampai = _tgl(res.get("periode_dari")), _tgl(res.get("periode_sampai"))
+    cetak = str(res.get("dicetak") or "").strip()
+    tgl_cetak = _tgl(cetak)
+    jam_cetak = _JAM.search(cetak)
+
+    if jam_cetak:
+        kunci = tuple(int(g) for g in jam_cetak.groups())
+        for line in res.get("lines") or []:
+            m = _JAM.search(str(line.get("waktu") or ""))
+            if m and tuple(int(g) for g in m.groups()) == kunci:
+                line["waktu"] = None
+
+    if dari and sampai:
+        tgl_baris = [t for t in (_tgl(l.get("waktu")) for l in res.get("lines") or []) if t]
+        tanggal, err = _tanggal_periode(dari, sampai, tgl_baris)
+        res["tanggal"] = tanggal
+        if err:
+            res["parse_error"] = "; ".join(x for x in (res.get("parse_error"), err) if x)
+    elif tgl_cetak and _tgl(res.get("tanggal")) == tgl_cetak:
+        res["tanggal"] = None
+        res["parse_error"] = "; ".join(x for x in (
+            res.get("parse_error"),
+            "periode tak terbaca dan tanggal OCR sama dengan tanggal download (%s) — kirim ulang PDF teks" % tgl_cetak,
+        ) if x)
+    return res
 
 
 def _as_float(x: Any) -> Optional[float]:
