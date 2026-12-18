@@ -132,6 +132,12 @@ else
   [ -f "$STATE" ] && rm -f "$STATE"
 fi
 
+# Cek ulang branch TEPAT sebelum deploy. Cek di atas bisa basi: insiden 18 Des 2026
+# 07:00:06 — sync-state.sh memindah checkout ke dev di antara cek branch dan baca
+# HEAD, sehingga deploy-prod.sh membangun dev (lihat juga gerbang di deploy-prod.sh).
+BR="$(git rev-parse --abbrev-ref HEAD)"
+if [ "$BR" != "main" ]; then log "BATAL: branch berubah jadi '$BR' sebelum deploy — dicoba lagi siklus berikutnya"; exit 0; fi
+
 # Deploy penuh: pull → build → migrasi (pg_dump backup) → restart. Auto-apply sejak 2026-07-16.
 # deploy-prod.sh --yes: confirm() auto-yes → migrate.sh --prod --backup non-interaktif, urutan aman.
 if bash scripts/ops/deploy-prod.sh --yes >>"$LOG" 2>&1; then
