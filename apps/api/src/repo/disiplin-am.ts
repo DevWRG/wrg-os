@@ -16,8 +16,11 @@ import { sendViaWaGateway, type WaSendResult } from "../wasend.js";
 //   plan tepat   — semua baris #Plan hari itu tak bertanda is_late_plan (batas 08.00)
 //   plan bareng  — #Plan pertama masuk ≤10 menit dari #Report pertama: plan ditulis
 //                  sesudah kunjungan, tak berfungsi sebagai rencana.
-// "Ada #Report" = ada baris activity_log source 'wa-inbound' (AM, tanggal), bukan
+// "Ada #Report" = ada baris activity_log source 'wa-inbound%' (AM, tanggal), bukan
 // sales_plan.reported — laporan yang tak cocok rencana (is_unmatched) tetap laporan.
+// LIKE, bukan '=': laporan hasil pemulihan gap gateway tercatat 'wa-inbound+bf-*'
+// dengan created_at = jam kirim asli. Dengan '=' 16 hari-AM (Jun–Agu 2026) terbaca
+// bolong padahal AM-nya melapor.
 // Jam masuk diambil dari wa_message.received_at (activity_log.created_at bila pesan
 // tak tertaut).
 //
@@ -139,7 +142,7 @@ export async function reportDisiplinAm(from: string, to: string, kecuali: string
       SELECT a.am_id, w.tanggal,
         (SELECT min(COALESCE(m.received_at, al.created_at))
            FROM activity_log al LEFT JOIN wa_message m ON m.message_id = al.message_id
-          WHERE al.am_id = a.am_id AND al.tanggal = w.tanggal AND al.source = 'wa-inbound') AS rep_at,
+          WHERE al.am_id = a.am_id AND al.tanggal = w.tanggal AND al.source LIKE 'wa-inbound%') AS rep_at,
         (SELECT min(COALESCE(sp.submitted_at, sp.created_at))
            FROM sales_plan sp WHERE sp.am_id = a.am_id AND sp.tanggal = w.tanggal) AS plan_at,
         (SELECT bool_and(NOT sp.is_late_plan)
