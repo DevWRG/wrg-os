@@ -16,13 +16,13 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^1.19.19
-        version: 1.19.19(hono@4.13.23)
+        version: 1.19.19(hono@4.13.27)
       exceljs:
         specifier: ^4.4.0
         version: 4.4.0
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.27
+        version: 4.13.27
       node-cron:
         specifier: ^4.6.0
         version: 4.6.0
@@ -173,8 +173,8 @@ importers:
         specifier: ^1.4.0
         version: 1.4.0
       write-excel-file:
-        specifier: ^4.1.13
-        version: 4.1.13(bare-buffer@3.7.4)
+        specifier: ^4.1.17
+        version: 4.1.17(bare-buffer@3.7.4)
       xlsx-js-style:
         specifier: ^1.2.0
         version: 1.2.0
@@ -2895,8 +2895,8 @@ packages:
   hermes-parser@0.25.1:
     resolution: {integrity: sha512-6pEjquH3rqaI6cYAXYPcz9MS4rY6R4ngRgrgfDshRptUZIc3lw0MCIJIGDj9++mfySOuPTHB4nrSW99BCvOPIA==}
 
-  hono@4.13.23:
-    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
+  hono@4.13.27:
+    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
     engines: {node: '>=16.9.0'}
 
   html-url-attributes@3.0.1:
@@ -4685,8 +4685,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  write-excel-file@4.1.13:
-    resolution: {integrity: sha512-J433Em4spYSkeKFeNFuhULikGS/vgcewjHxQRjr9PXXFCoUqD/p/uyV4OOOJwH+JALhKT8rXIhMT3WN/hCs4ww==}
+  write-excel-file@4.1.17:
+    resolution: {integrity: sha512-kQqjlfj/AppipJqGMJGPbBX/5ufUZbpP/G3AW8rmYs1AqxI4YXMbkCfm3TFrO0yXir7Li6iWOMxFHUFJ6lH7JA==}
     engines: {node: '>=18'}
 
   wsl-utils@1.0.1:
@@ -5222,9 +5222,9 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@hono/node-server@1.19.19(hono@4.13.23)':
+  '@hono/node-server@1.19.19(hono@4.13.27)':
     dependencies:
-      hono: 4.13.23
+      hono: 4.13.27
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -5376,7 +5376,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 1.19.19(hono@4.13.23)
+      '@hono/node-server': 1.19.19(hono@4.13.27)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
@@ -5386,7 +5386,7 @@ snapshots:
       eventsource-parser: 3.1.1
       express: 5.3.0
       express-rate-limit: 8.7.6(express@5.3.0)
-      hono: 4.13.23
+      hono: 4.13.27
       jose: 6.3.1
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.2
@@ -7587,7 +7587,7 @@ snapshots:
     dependencies:
       hermes-estree: 0.25.1
 
-  hono@4.13.23: {}
+  hono@4.13.27: {}
 
   html-url-attributes@3.0.1: {}
 
@@ -9800,7 +9800,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  write-excel-file@4.1.13(bare-buffer@3.7.4):
+  write-excel-file@4.1.17(bare-buffer@3.7.4):
     dependencies:
       archiver-node: 8.0.9(bare-buffer@3.7.4)
       fflate: 0.8.4
