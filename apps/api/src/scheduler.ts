@@ -19,6 +19,7 @@ import {
 } from "./repo/agents.js";
 import { runReminders } from "./repo/reminder.js";
 import { runHodDaily, runMissStreakEscalation } from "./repo/hodreminder.js";
+import { runDisiplinWeekly } from "./repo/disiplin-am.js";
 import { runVisitWeeklyRecap } from "./repo/visitweekly.js";
 import { generateRekap, generateResume } from "./repo/monitor.js";
 import {
@@ -202,6 +203,7 @@ export function startScheduler(): ScheduleStatus {
   // Rekap kunjungan mingguan (F16): volume kunjungan minggu lalu vs target per AM.
   // Flag SENDIRI (default off) — sama alasannya: jangan kirim WA tanpa diminta.
   const visitWeeklyEnabled = (process.env.VISIT_WEEKLY_ENABLED ?? "false").toLowerCase() === "true";
+  const disiplinWeeklyEnabled = (process.env.DISIPLIN_WEEKLY_ENABLED ?? "false").toLowerCase() === "true";
   // accurate-sync (puller invoice, read-only ke API Accurate, tanpa kirim WA)
   // bisa nyala SENDIRI tanpa ikut menyalakan A1-12 / monitor.
   const accurateEnabled = (process.env.ACCURATE_SCHEDULE_ENABLED ?? "false").toLowerCase() === "true";
@@ -626,6 +628,29 @@ export function startScheduler(): ScheduleStatus {
       { timezone },
     );
     live.push(`miss-escalation=${missExpr}`);
+  }
+
+  // Rekap disiplin Plan & Report AM untuk HRD (F178): Senin pagi, minggu lalu
+  // Senin–Jumat, hanya AM yang kena pemicu (bolong ≥2, telat ≥3, plan bareng report,
+  // bolong beruntun ≥5). Flag DISIPLIN_WEEKLY_ENABLED (default off). Target WAJIB
+  // DISIPLIN_WEEKLY_WA_TARGET — sengaja tanpa fallback ke grup HoD/AM.
+  const disiplinExpr = process.env.DISIPLIN_WEEKLY_CRON ?? "0 8 * * 1";
+  if (disiplinWeeklyEnabled && cron.validate(disiplinExpr)) {
+    cron.schedule(
+      disiplinExpr,
+      async () => {
+        const startedAt = new Date().toISOString();
+        try {
+          const r = await runDisiplinWeekly();
+          if (r.skipped) console.error(`[scheduler] disiplin-weekly dilewati @ ${startedAt}: ${r.skipped}`);
+          else console.log(`[scheduler] disiplin-weekly @ ${startedAt} ${JSON.stringify({ rentang: r.rentang, dipicu: r.dipicu, sent: r.gateway?.sent ?? false })}`);
+        } catch (e) {
+          console.error(`[scheduler] disiplin-weekly gagal @ ${startedAt}:`, e);
+        }
+      },
+      { timezone },
+    );
+    live.push(`disiplin-weekly=${disiplinExpr}`);
   }
 
   // Rekap kunjungan mingguan (F16 CRM Fase 1): Senin pagi, capaian MINGGU LALU
