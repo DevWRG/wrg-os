@@ -48,7 +48,12 @@ command -v pnpm >/dev/null || die "pnpm tak ada."
 command -v pm2 >/dev/null  || die "pm2 tak ada."
 [ -f .env.prod ] || die ".env.prod tak ada — deploy prod butuh ini."
 BR="$(git rev-parse --abbrev-ref HEAD)"
-[ "$BR" = "main" ] || { warn "branch saat ini '$BR' (bukan main)."; confirm "lanjut deploy dari '$BR'?"; }
+# Non-interaktif (--yes, dipakai auto-deploy) TIDAK boleh deploy selain main:
+# confirm() auto-yes dulu meloloskan deploy dari dev (insiden 18 Des 2026).
+if [ "$BR" != "main" ]; then
+  [ "$YES" = 1 ] && die "branch saat ini '$BR' (bukan main) — --yes hanya untuk main. Jalankan interaktif kalau memang sengaja."
+  warn "branch saat ini '$BR' (bukan main)."; confirm "lanjut deploy dari '$BR'?"
+fi
 ok "repo: $ROOT (branch $BR)"
 
 # ── 0) pull + SEMUA tag (force), lalu re-exec versi terbaru script ─

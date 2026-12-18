@@ -13,7 +13,12 @@ set -e  # exit on error
 set -u  # exit on unset var
 
 # === CONFIG ===
-REPO_DIR="$HOME/DevWRG/wrg-os"
+# PROD_DIR = checkout yang dijalankan prod. Skrip ini TIDAK lagi memindah branch
+# di sana: insiden 18 Des 2026 07:00 — checkout prod dipindah ke dev tepat saat
+# auto-deploy jalan, deploy ikut membangun dev, build gagal, dashboard prod rusak
+# ±3 jam. Semua kerja git dilakukan di worktree terpisah (REPO_DIR).
+PROD_DIR="${SYNC_STATE_PROD_DIR:-$HOME/DevWRG/wrg-os}"
+REPO_DIR="${SYNC_STATE_WT:-$HOME/DevWRG/.wrg-os-state-sync}"
 STATE_DIR="$REPO_DIR/state"
 LOG_DIR="$HOME/DevWRG/ops"
 LOG_FILE="$LOG_DIR/sync-state.log"
@@ -25,13 +30,7 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"; }
 
 log "=== sync-state.sh START ==="
 
-cd "$REPO_DIR" || { log "ERROR: $REPO_DIR not found"; exit 1; }
-
-# SELALU balik ke main saat keluar (sukses/gagal/abort set -e). Tanpa ini, kalau
-# push/PR gagal (mis. cron tanpa kredensial git) repo nyangkut di branch
-# state-sync-* → auto-deploy poller skip ("branch bukan main") → deploy MATI.
-# -f buang perubahan state/*.json uncommitted (di-regen tiap run); untracked aman.
-trap 'git checkout -f main --quiet 2>/dev/null || true' EXIT
+[ -d "$PROD_DIR/.git" ] || { log "ERROR: $PROD_DIR bukan repo git"; exit 1; }
 
 # === SANITY CHECKS ===
 command -v gh >/dev/null || { log "ERROR: gh CLI not installed"; exit 1; }
@@ -39,13 +38,17 @@ command -v pm2 >/dev/null || { log "ERROR: pm2 not installed"; exit 1; }
 command -v jq >/dev/null || { log "ERROR: jq not installed (brew install jq)"; exit 1; }
 
 # Base dari DEV (bukan main): state PR target dev, jadi branch-nya HARUS based-on
-# dev biar merge bersih. Dulu based-on main → tiap state lama yg udah merge ke dev
-# bikin PR berikutnya konflik (state files). Reset --hard origin/dev (server tak
-# punya commit lokal di dev; state di-regen fresh jadi aman). Trap EXIT tetap balik
-# ke main utk auto-deploy.
-git fetch origin dev --quiet
-git checkout dev --quiet 2>/dev/null || git checkout -b dev --quiet origin/dev
-git reset --hard origin/dev --quiet
+# dev biar merge bersih. Worktree ber-HEAD detached di origin/dev (bukan branch
+# `dev`, supaya tak bentrok dengan worktree lain yang memegang branch itu).
+git -C "$PROD_DIR" fetch origin dev --quiet
+if [ ! -e "$REPO_DIR/.git" ]; then
+  git -C "$PROD_DIR" worktree prune
+  git -C "$PROD_DIR" worktree add --detach --quiet "$REPO_DIR" origin/dev
+  log "worktree state-sync dibuat: $REPO_DIR"
+fi
+cd "$REPO_DIR"
+git checkout --detach --force --quiet origin/dev
+git clean -fdq -- state/
 
 # === RE-EXEC dari versi dev (JANGAN dihapus) ===
 # bash membaca badan skrip ini dari DISK saat run dimulai. Trap EXIT di atas
@@ -54,8 +57,8 @@ git reset --hard origin/dev --quiet
 # katalog tetap 149/F1-F117 walau #1103 (29 Agu) & #1107 (30 Agu) sudah merge ke
 # dev: run #1108 membalik 185->149 dan tiap run sesudahnya mengulanginya.
 # Setelah reset di atas, file on-disk sudah versi dev → exec ulang diri sendiri
-# SEKALI. Guard env mencegah loop; exec mengganti image proses sehingga trap EXIT
-# lama tidak ikut jalan (proses baru memasang trap-nya sendiri).
+# SEKALI. Guard env mencegah loop. Versi yang dibaca sekarang ada di worktree,
+# bukan di checkout prod.
 if [ -z "${SYNC_STATE_REEXEC:-}" ]; then
   export SYNC_STATE_REEXEC=1
   log "re-exec dari versi dev: $REPO_DIR/scripts/ops/sync-state.sh"
@@ -81,8 +84,8 @@ SERVICES_JSON=$(pm2 jlist 2>/dev/null | jq -c '
    }]')
 SERVICES_LIVE=$(echo "$SERVICES_JSON" | jq '[.[] | select(.status == "LIVE")] | length')
 
-# Count scheduler ENABLED dari .env.prod
-ENV_FILE="$REPO_DIR/.env.prod"
+# Count scheduler ENABLED dari .env.prod (hanya ada di checkout prod)
+ENV_FILE="$PROD_DIR/.env.prod"
 SCHEDULER_JOBS=0
 if [ -f "$ENV_FILE" ]; then
   SCHEDULER_JOBS=$(grep -cE '^[A-Z_]+_ENABLED=true' "$ENV_FILE" 2>/dev/null || echo 0)
@@ -238,5 +241,9 @@ if [ -n "$PR_NUM" ]; then
     log "⚠️ auto-merge PR #$PR_NUM gagal — merge manual (mungkin konflik/CI)"
   fi
 fi
+
+# Lepas branch lokal supaya tidak menumpuk (branch remote sudah dihapus saat merge).
+git checkout --detach --quiet
+git branch -D "$BRANCH" --quiet 2>/dev/null || true
 
 log "=== sync-state.sh END ==="
