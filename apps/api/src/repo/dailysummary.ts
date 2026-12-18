@@ -296,7 +296,7 @@ export async function runDailySummary(
         : await simpanTautan({ tanggal: dateStr, hari, label: tanggal, stats: st, daftar, content: summary, hod, tua, tua_sumber: tuaSumber });
       link = tautanDs(base, token);
       pesan = formatWaRingkas({ hari, tanggal, stats: st, pendek, highlight: uraiRingkasan(summary).highlight[0] ?? null, link,
-                                tua: barisTuaWa(tuaSumber, tua, hod) });
+                                tua: barisTuaWa(tuaSumber, tua, hod), jam: jam.replace(":", ".") });
     } catch (e) {
       console.error("[daily-summary] simpan tautan gagal — kirim versi lengkap:", (e as Error).message);
     }

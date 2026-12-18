@@ -79,6 +79,8 @@ export interface WaRingkasInput {
   link: string;
   /** 311: "⏳ TUA (resume 14:00): Rocky 2 · Yogi 0" — null bila tak ada resume hari itu. */
   tua?: string | null;
+  /** Jam rekap dibuat ("22.00"): daftar belum report hanya potret jam itu, bukan "tidak lapor". */
+  jam?: string | null;
 }
 
 const potong = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -97,7 +99,7 @@ export function formatWaRingkas(x: WaRingkasInput): string {
   if (s.total_report > 0) out.push(`🎯 ${matchedPct(s)}% sesuai plan · ${s.unmatched} di luar plan`);
   out.push("");
   const { non_reporters: nr, no_plan: np, on_leave: cuti } = x.pendek;
-  if (nr.length) out.push(`⚠️ *Belum report (${nr.length})*`, ringkasNama(nr));
+  if (nr.length) out.push(`⚠️ *Belum report${x.jam ? ` per ${x.jam}` : ""} (${nr.length})*`, ringkasNama(nr));
   if (np.length) out.push(`📝 *Belum plan (${np.length})*`, ringkasNama(np));
   if (!nr.length && !np.length) out.push("👍 Semua yang wajib sudah plan & report.");
   if (cuti.length) out.push(`🌴 Ijin (${cuti.length}): ${ringkasNama(cuti)}`);
@@ -135,6 +137,55 @@ export async function simpanTautan(x: SimpanDs): Promise<string> {
   return String(r.token);
 }
 
+export interface Menyusul { nama: string; jam: string }
+
+const BLN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+/** "2026-12-17 22:41" (WIB) → "22.41" bila di tanggal rekap, "18 Des 07.12" bila sesudahnya. */
+export function jamMenyusul(tanggal: string, wib: string): string {
+  const [tgl, jm = ""] = wib.split(" ");
+  const j = jm.slice(0, 5).replace(":", ".");
+  if (tgl === tanggal) return j;
+  const [, m, d] = tgl.split("-").map(Number);
+  return `${d} ${BLN[m - 1]} ${j}`;
+}
+
+/**
+ * Pisahkan daftar "belum report" yang dibekukan saat rekap (22.00) menjadi yang masih belum dan yang menyusul.
+ * Rekap 22.00 adalah potret: AM yang lapor 22.30 atau besok pagi tetap tercantum, sehingga dibaca HOD sebagai
+ * "tidak lapor" (dikeluhkan Direksi 16 Des 2026). `lapor` = nama → jam laporan pertama (WIB "YYYY-MM-DD HH:MM").
+ */
+export function pisahMenyusul(tanggal: string, belum: string[], lapor: Map<string, string>): { belum: string[]; menyusul: Menyusul[] } {
+  const sisa: string[] = [];
+  const menyusul: Menyusul[] = [];
+  for (const n of belum) {
+    const t = lapor.get(n);
+    if (t) menyusul.push({ nama: n, jam: jamMenyusul(tanggal, t) });
+    else sisa.push(n);
+  }
+  return { belum: sisa, menyusul };
+}
+
+/** Jam laporan pertama tanggal itu untuk nama-nama di daftar (kunci nama sama persis dengan query nonReporters). */
+async function muatLaporMenyusul(tanggal: string, nama: string[]): Promise<Map<string, string>> {
+  if (!nama.length) return new Map();
+  const rows = await db()`
+    SELECT COALESCE(mu.nama, mu.panggilan, mu.wa_number) AS nm,
+           to_char(min(x.t) AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS jam
+      FROM master_user mu
+      JOIN LATERAL (
+        SELECT COALESCE(m.received_at, al.created_at) AS t
+          FROM activity_log al LEFT JOIN wa_message m ON m.message_id = al.message_id
+         WHERE al.am_id = mu.am_id AND al.tanggal = ${tanggal}::date
+        UNION ALL
+        SELECT COALESCE(st.reported_at, st.created_at)
+          FROM sales_todo st WHERE st.am_id = mu.am_id AND st.tanggal = ${tanggal}::date AND st.reported
+      ) x ON true
+     WHERE COALESCE(mu.nama, mu.panggilan, mu.wa_number) = ANY(${nama}::text[])
+     GROUP BY 1`;
+  return new Map(rows.filter((r) => r.jam).map((r) => [String(r.nm), String(r.jam)]));
+}
+
 export interface DsPublik extends RingkasanDs, PerHod {
   tua_sumber: string | null;
   tanggal: string;
@@ -142,6 +193,8 @@ export interface DsPublik extends RingkasanDs, PerHod {
   label: string;
   stats: StatsDaily & { matched_pct: number };
   daftar: DaftarNama;
+  /** Ada di daftar belum report saat rekap, tapi sudah melapor sesudahnya (dihitung saat halaman dibuka). */
+  menyusul: Menyusul[];
   diubah_at: string;
 }
 
@@ -160,12 +213,18 @@ export async function bacaTautan(token: string): Promise<DsPublik | null> {
   let hod = (Array.isArray(r.hod) ? r.hod : []) as HodPeta[];
   if (!hod.length) { try { hod = await muatPetaHod(); } catch { hod = []; } }
   const tua = (Array.isArray(r.tua) ? r.tua : []) as ItemTua[];
+  const tanggal = String(r.tanggal);
+  const belumAwal = daftar.non_reporters ?? [];
+  let pisah: { belum: string[]; menyusul: Menyusul[] } = { belum: belumAwal, menyusul: [] };
+  try { pisah = pisahMenyusul(tanggal, belumAwal, await muatLaporMenyusul(tanggal, belumAwal)); }
+  catch (e) { console.error("[daily-summary-publik] cek lapor menyusul gagal — daftar apa adanya:", (e as Error).message); }
   return {
     ...kelompokPerHod(ringkasan.areas, tua, hod),
     tua_sumber: r.tua_sumber ? String(r.tua_sumber) : null,
     tanggal: String(r.tanggal), hari: String(r.hari), label: String(r.label),
     stats: r.stats as DsPublik["stats"],
-    daftar: { non_reporters: daftar.non_reporters ?? [], no_plan: daftar.no_plan ?? [], on_leave: daftar.on_leave ?? [] },
+    daftar: { non_reporters: pisah.belum, no_plan: daftar.no_plan ?? [], on_leave: daftar.on_leave ?? [] },
+    menyusul: pisah.menyusul,
     diubah_at: String(r.diubah_at),
     ...ringkasan,
   };
