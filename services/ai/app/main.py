@@ -17,6 +17,7 @@ from .koran import (
     merge_ocr_pages,
     normalisasi_waktu,
     parse_ocr_json,
+    rapikan_tanggal_ocr,
     parse_text_pdf,
     pdf_page_images,
 )
@@ -955,7 +956,7 @@ def parse_koran(req: KoranParseRequest) -> KoranParseResponse:
                                    parse_error="%s; OCR halaman %d gagal: %s" % (alasan, i + 1, e))
         pages.append(parse_ocr_json(text))
 
-    merged = merge_ocr_pages(pages)
+    merged = rapikan_tanggal_ocr(merge_ocr_pages(pages))
     merged["bank_kode"] = res.get("bank_kode")
     merged["raw_text"] = res.get("raw_text") or ""
     merged["metode"] = "ocr"
