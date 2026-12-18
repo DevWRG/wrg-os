@@ -16,6 +16,8 @@ export interface DsPublik {
   label: string;
   stats: { anggota_aktif: number; total_report: number; matched: number; unmatched: number; wajib_total: number; matched_pct: number };
   daftar: { non_reporters: string[]; no_plan: string[]; on_leave: string[] };
+  /** Tercantum belum report saat rekap, tapi melapor sesudahnya (dihitung saat halaman dibuka). */
+  menyusul?: { nama: string; jam: string }[];
   areas: AreaDs[];
   highlight: string[];
   diubah_at: string;
@@ -38,9 +40,9 @@ function Angka({ nilai, label, nada = "slate" }: { nilai: string; label: string;
   );
 }
 
-function Daftar({ judul: j, nama, nada }: { judul: string; nama: string[]; nada: "red" | "amber" | "sky" }) {
+function Daftar({ judul: j, nama, nada }: { judul: string; nama: string[]; nada: "red" | "amber" | "sky" | "green" }) {
   if (!nama.length) return null;
-  const kelas = { red: "bg-red-50 text-red-800 ring-red-200", amber: "bg-amber-50 text-amber-800 ring-amber-200", sky: "bg-sky-50 text-sky-800 ring-sky-200" }[nada];
+  const kelas = { red: "bg-red-50 text-red-800 ring-red-200", amber: "bg-amber-50 text-amber-800 ring-amber-200", sky: "bg-sky-50 text-sky-800 ring-sky-200", green: "bg-emerald-50 text-emerald-800 ring-emerald-200" }[nada];
   return (
     <div>
       <div className="mb-1.5 text-sm font-semibold">{j} ({nama.length})</div>
@@ -101,6 +103,7 @@ export function DailySummaryPublik({ data }: { data: DsPublik }) {
   const q = cari.trim().toLowerCase();
   const sumber = data.tua_sumber ?? null;
   const per = useMemo(() => data.per_hod ?? [], [data.per_hod]);
+  const menyusul = data.menyusul ?? [];
 
   // data lama (sebelum 311) tanpa per_hod → satu kelompok berisi semua area
   const kelompok = useMemo(() => {
@@ -137,9 +140,11 @@ export function DailySummaryPublik({ data }: { data: DsPublik }) {
         <Angka nilai={`${s.matched_pct}%`} label={`sesuai plan · ${s.unmatched} di luar`} nada={s.matched_pct < 80 ? "amber" : "teal"} />
       </section>
 
-      {(data.daftar.non_reporters.length > 0 || data.daftar.no_plan.length > 0 || data.daftar.on_leave.length > 0) && (
+      {(data.daftar.non_reporters.length > 0 || menyusul.length > 0 || data.daftar.no_plan.length > 0 || data.daftar.on_leave.length > 0) && (
         <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
           <Daftar judul="⚠️ Belum report" nama={data.daftar.non_reporters} nada="red" />
+          <Daftar judul="✅ Lapor menyusul (sesudah rekap)" nama={menyusul.map((m) => `${m.nama} · ${m.jam}`)} nada="green" />
+          {menyusul.length > 0 && <p className="text-[11px] text-slate-500">Daftar report dihitung ulang tiap halaman dibuka.</p>}
           <Daftar judul="📝 Belum plan" nama={data.daftar.no_plan} nada="amber" />
           <Daftar judul="🌴 Ijin" nama={data.daftar.on_leave} nada="sky" />
         </section>

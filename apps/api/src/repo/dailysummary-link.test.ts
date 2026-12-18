@@ -1,7 +1,7 @@
 // 308 — Daily Summary ringkas + halaman /ds/<token>: pengurai ringkasan LLM, pesan WA ringkas, token. Data fiktif.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buatTokenDs, formatWaRingkas, MAKS_NAMA_WA, ringkasNama, tautanDs, TOKEN_DS, uraiRingkasan } from "./dailysummary-link.js";
+import { buatTokenDs, formatWaRingkas, jamMenyusul, MAKS_NAMA_WA, pisahMenyusul, ringkasNama, tautanDs, TOKEN_DS, uraiRingkasan } from "./dailysummary-link.js";
 import { paksaDaftar, paksaOverview, type DaftarNama, type StatsDaily } from "./dailysummary.js";
 
 // Bentuk keluaran LLM persis seperti di grup (judul area miring, "• Nama — isi", Highlight), nama fiktif.
@@ -82,4 +82,19 @@ test("WA: daftar nama dibatasi 15 + \"+N lainnya\" (uji dev: 51 belum plan); ≤
     pendek: { non_reporters: [], no_plan: banyak, on_leave: [] }, highlight: null, link: "x" });
   assert.match(t, /📝 \*Belum plan \(51\)\*\nNama1, .*Nama15 \+36 lainnya/);
   assert.doesNotMatch(t, /Nama16/);
+});
+
+test("formatWaRingkas: jam rekap ditulis di judul belum report (potret, bukan vonis)", () => {
+  const t = formatWaRingkas({ hari: "Rabu", tanggal: "11 November 2026", stats: ST,
+    pendek: { non_reporters: ["Rina"], no_plan: [], on_leave: [] }, highlight: null, link: "x", jam: "22.00" });
+  assert.match(t, /⚠️ \*Belum report per 22\.00 \(1\)\*/);
+});
+
+test("pisahMenyusul: yang sudah lapor sesudah rekap dipindah, urutan sisa terjaga, jam lintas hari bertanggal", () => {
+  const lapor = new Map([["Rina Contoh", "2026-11-11 22:41"], ["Tono Fiktif", "2026-11-12 07:05"]]);
+  const r = pisahMenyusul("2026-11-11", ["Ani Uji", "Rina Contoh", "Budi Uji", "Tono Fiktif"], lapor);
+  assert.deepEqual(r.belum, ["Ani Uji", "Budi Uji"]);
+  assert.deepEqual(r.menyusul, [{ nama: "Rina Contoh", jam: "22.41" }, { nama: "Tono Fiktif", jam: "12 Nov 07.05" }]);
+  assert.deepEqual(pisahMenyusul("2026-11-11", [], lapor), { belum: [], menyusul: [] });
+  assert.equal(jamMenyusul("2026-12-31", "2027-01-01 00:15"), "1 Jan 00.15");
 });
