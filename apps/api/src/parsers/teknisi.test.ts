@@ -53,6 +53,23 @@ test("helper: jenis, tiket, SN", () => {
   assert.deepEqual(pisahSnAlat("-"), { sn: null, alat: null });
 });
 
+test("jenis form lama (Survey, Pendampingan, Kirim Mesin, Pindah Alat, Aplikasi Reagen) diterima", () => {
+  assert.equal(normalizeJenis("Survey"), "Survey");
+  assert.equal(normalizeJenis("Pantau after Service"), "Pendampingan");
+  assert.equal(normalizeJenis("Kirim Mesin"), "Kirim Alat");
+  assert.equal(normalizeJenis("Cek Alat Setelah Pengiriman"), "Kirim Alat");
+  assert.equal(normalizeJenis("Pindah Alat"), "Pindah Alat");
+  assert.equal(normalizeJenis("aplikasi reagen"), "Aplikasi Reagen");
+  // "pantau after service" harus kalah panjang dari "service" → tetap Pendampingan.
+  assert.deepEqual(pisahJenisTiket("Pantau after service"), { jenis: "Pendampingan", tiket: null });
+  const p = parseTeknisiPlan("#PLAN\n1. RS A | 1234 | Survey\n2. RS B | Z50 | Kirim Mesin\n3. RS C | 5555 | Pendampingan");
+  assert.equal(p.errors.length, 0);
+  assert.deepEqual(p.items.map((i) => i.jenis), ["Survey", "Kirim Alat", "Pendampingan"]);
+  const r = parseTeknisiReport("#REPORT\nRS: RS Al Irsyad\nAlat: DxH 560\nJenis: Survey\nStatus: Selesai\nKegiatan: survey lokasi\nJumlah Tes: -\nPergantian Sparepart: -");
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.blok[0].jenis, "Survey");
+});
+
 test("status: kanonik + alasan", () => {
   assert.deepEqual(parseStatus("Done"), { status: "Selesai", alasan: null });
   assert.deepEqual(parseStatus("Pending sparepart"), { status: "Pending", alasan: "sparepart" });
