@@ -15,6 +15,9 @@ import { findDate, stripInvisible } from "./dailyplan.js";
 
 export const JENIS_TEKNISI = [
   "PM", "Service", "Install", "Uji Fungsi", "Tarik Alat", "Training", "Kalibrasi", "Call", "Prepare", "Administrasi",
+  // Jenis kunjungan Google Form "Kegiatan Teknisi" yang belum punya padanan (±5% isian Nov–Des 2026), supaya
+  // laporan teknisi tak ditolak saat form dipensiunkan 21 Des 2026 (migrasi 352). Tanpa efek otomatis.
+  "Survey", "Pendampingan", "Kirim Alat", "Pindah Alat", "Aplikasi Reagen",
 ] as const;
 /** Kegiatan di KANTOR (keputusan user 18 Nov 2026) — "Maintenance" = alias PM. */
 export const JENIS_KANTOR = ["Training", "PM", "Prepare", "Administrasi"] as const;
@@ -40,6 +43,13 @@ const JENIS_ALIAS: Record<string, JenisTeknisi> = {
   call: "Call", telepon: "Call", telp: "Call", "by phone": "Call", remote: "Call",
   prepare: "Prepare", persiapan: "Prepare", prep: "Prepare", "persiapan alat": "Prepare",
   administrasi: "Administrasi", admin: "Administrasi", adm: "Administrasi",
+  survey: "Survey", survei: "Survey", "survey lokasi": "Survey", "survei lokasi": "Survey", "cek lokasi": "Survey",
+  pendampingan: "Pendampingan", dampingi: "Pendampingan", pantau: "Pendampingan",
+  "pantau after service": "Pendampingan", "pantau setelah service": "Pendampingan", monitoring: "Pendampingan",
+  "kirim alat": "Kirim Alat", "kirim mesin": "Kirim Alat", "antar alat": "Kirim Alat", "pengiriman alat": "Kirim Alat",
+  "cek alat setelah pengiriman": "Kirim Alat", "cek alat sesudah pengiriman": "Kirim Alat",
+  "pindah alat": "Pindah Alat", "pemindahan alat": "Pindah Alat", relokasi: "Pindah Alat", "mutasi alat": "Pindah Alat",
+  "aplikasi reagen": "Aplikasi Reagen", "setting reagen": "Aplikasi Reagen", "aplikasi reagent": "Aplikasi Reagen",
 };
 const JENIS_KEYS = Object.keys(JENIS_ALIAS).sort((a, b) => b.length - a.length);
 
