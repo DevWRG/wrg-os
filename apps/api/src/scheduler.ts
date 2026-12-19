@@ -1,6 +1,6 @@
 import nodeCron, { type ScheduledTask } from "node-cron";
 import { catatJalan } from "./repo/job-run.js";
-import { runAgenda, runDireksi, runLewatBatasHod, runPendapatBelumMasuk, runPenawaranPagi, runSegarkanReferensi, runVerifikasiBulan6 } from "./repo/kso-jadwal.js";
+import { runAgenda, runDireksi, runDireksiLewatBatas, runLewatBatasHod, runPendapatBelumMasuk, runPenawaranPagi, runSegarkanReferensi, runVerifikasiBulan6 } from "./repo/kso-jadwal.js";
 
 import { db, isDbEnabled } from "./db.js";
 import {
@@ -1970,8 +1970,10 @@ export function startScheduler(): ScheduleStatus {
     const jobKso: [string, string, () => Promise<unknown>][] = [
       ["kso-agenda", process.env.KSO_AGENDA_CRON ?? "0 14 * * 2,4", () => runAgenda()],
       ["kso-pendapat-hod", process.env.KSO_PENDAPAT_CRON ?? "0 16 * * 2,4", () => runPendapatBelumMasuk()],
-      ["kso-direksi-daftar", process.env.KSO_DIREKSI_CRON ?? "30 17 * * 2,4", () => runDireksi("daftar")],
-      ["kso-direksi-pengingat", process.env.KSO_DIREKSI_PENGINGAT_CRON ?? "30 21 * * 2,4", () => runDireksi("pengingat")],
+      ["kso-direksi-daftar", process.env.KSO_DIREKSI_CRON ?? "30 17 * * *", () => runDireksi("daftar")],
+      ["kso-direksi-pengingat", process.env.KSO_DIREKSI_PENGINGAT_CRON ?? "30 21 * * *", () => runDireksi("pengingat")],
+      // sesudah batas 22.00 lewat: ingatkan tiap pagi hari kerja sampai diputus (19 Des 2026)
+      ["kso-direksi-lewat-batas", process.env.KSO_DIREKSI_LEWAT_CRON ?? "0 8 * * 1-5", async () => ((await isWorkday()) ? runDireksiLewatBatas() : { lewati: "libur" })],
       ["kso-lewat-batas-hod", process.env.KSO_LEWAT_BATAS_CRON ?? "5 7-21 * * *", () => runLewatBatasHod()],
       ["kso-penawaran-pagi", process.env.KSO_PENAWARAN_CRON ?? "0 7 * * 1-5", async () => ((await isWorkday()) ? runPenawaranPagi() : { lewati: "libur" })],
       ["kso-verifikasi-bulan6", process.env.KSO_VERIFIKASI_CRON ?? "0 8 6 * *", () => runVerifikasiBulan6()],
