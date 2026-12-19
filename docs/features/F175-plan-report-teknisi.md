@@ -29,7 +29,7 @@ Google Form "Kegiatan Teknisi". Status: **Fase 1 dibangun** (8 Nov 2026, lihat "
 ```
 
 `faskes | SN atau nama alat | jenis [nomor tiket]`. Tanggal opsional (default hari ini/besok mengikuti jam kirim seperti
-#plan sekarang). **Jenis**: `PM · Service · Install · Uji Fungsi · Tarik Alat · Training · Kalibrasi · Call`
+#plan sekarang). **Jenis**: `PM · Service · Install · Uji Fungsi · Tarik Alat · Training · Kalibrasi · Call` (+ `Survey · Pendampingan · Kirim Alat · Pindah Alat · Aplikasi Reagen`, migrasi 352, 19 Des 2026)
 (alias: Maintenance=PM, Refresh Training=Training). Kirim ulang #PLAN di hari yang sama = ganti item yang belum dilaporkan.
 
 ### #REPORT — satu pesan per kunjungan (per faskes)
