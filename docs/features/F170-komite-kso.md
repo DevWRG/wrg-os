@@ -100,6 +100,17 @@ ditimpa mesin.
 
 Selama C10 & register teknisi kosong, **semua** usulan masuk forum.
 
+## WA ke Direksi (antrean "Direksi · Putusan")
+
+Penerima: pemegang centang tab Direksi (`kso-komite-direksi`) + `app_user.role='direktur'` yang punya `wa_number`,
+lewat DM — jadi nomornya WAJIB ada di `allowFrom` openclaw, kalau tidak pesan diblokir (log `kirim[].alasan`).
+
+| Job | Jadwal | Isi |
+|---|---|---|
+| `kso-direksi-daftar` | tiap hari 17.30 | usulan yang batasnya malam ini (dulu Sel/Kam saja — rekomendasi yang dicatat di hari lain terlewat) |
+| `kso-direksi-pengingat` | tiap hari 21.30 | belum diputus, batas 22.00 |
+| `kso-direksi-lewat-batas` | hari kerja 08.00 (`KSO_DIREKSI_LEWAT_CRON`) | SUDAH lewat batas, diulang tiap pagi sampai diputus (19 Des 2026) |
+
 ## Tahap 7 — daftar periksa sebelum prod
 
 - [ ] Direksi memutus 5 keputusan pemblokir + 9 lainnya (sheet Keputusan Direksi, RACI v1.0) → `UPDATE kso.parameter`

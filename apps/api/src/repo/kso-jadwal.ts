@@ -234,16 +234,50 @@ export async function runPendapatBelumMasuk(sekarang = new Date()) {
   return { tgl, kurang: kurang.length, kirim: await kirimKe(await penerimaKomite(), `pendapat-kurang:${tgl}`, "komite", isi) };
 }
 
-/** 17.30 (daftar) & 21.30 (pengingat) Selasa/Kamis — usulan menunggu putusan Direksi. */
+/** Usulan di antrean Direksi yang batas putusannya jatuh HARI INI (WIB) dan belum lewat. */
+export function batasHariIni<T extends { batas: string | Date | null }>(baris: T[], sekarang: Date): T[] {
+  const tgl = tanggalWib(sekarang);
+  return baris.filter((b) => b.batas != null && tanggalWib(new Date(b.batas)) === tgl && new Date(b.batas).getTime() >= sekarang.getTime());
+}
+
+/**
+ * 17.30 (daftar) & 21.30 (pengingat) TIAP HARI — usulan yang batas putusan Direksinya malam ini.
+ * Dulu hanya Selasa/Kamis; padahal batas = 22.00 pada hari rekomendasi DICATAT, dan Komite bisa mencatatnya
+ * sehari sesudah forum (KSO-2026-0036: direkomendasikan Jumat 18 Des 2026 → kedua WA dilewati, Direktur tak diberi tahu).
+ */
 export async function runDireksi(jenis: "daftar" | "pengingat", sekarang = new Date()) {
   const tgl = tanggalWib(sekarang);
-  if (!hariForum(tgl)) return { tgl, lewati: "bukan Selasa/Kamis" };
-  const baris = await sebagaiJob(async (tx) => ANTREAN_SQL(tx, "Direksi · Putusan"));
+  const baris = batasHariIni(await sebagaiJob(async (tx) => ANTREAN_SQL(tx, "Direksi · Putusan")) as unknown as { batas: string | Date | null }[], sekarang);
   if (baris.length === 0) return { tgl, jumlah: 0, kirim: [] };
   const isi = jenis === "daftar"
     ? pesanDaftar(`Usulan Komite KSO menunggu putusan Direksi — ${tanggalManusia(tgl)}`, baris as never, "Batas putusan 22.00 WIB. Setuju/Bersyarat wajib menetapkan mandat negosiasi.")
     : pesanDaftar("Pengingat: usulan KSO BELUM diputus", baris as never, "Batas 22.00 WIB malam ini.");
   return { tgl, jumlah: baris.length, kirim: await kirimKe(await penerimaFitur("kso-komite-direksi", true), `direksi-${jenis}:${tgl}`, "direksi", isi) };
+}
+
+/** Usulan di antrean Direksi yang batas putusannya (22.00 WIB hari rekomendasi) sudah lewat. */
+export function lewatBatas<T extends { batas: string | Date | null }>(baris: T[], sekarang: Date): T[] {
+  return baris.filter((b) => b.batas != null && new Date(b.batas).getTime() < sekarang.getTime());
+}
+
+export function pesanLewatBatas(baris: { nomor: string | null; faskes_nama: string; alat_nama: string; capex: number; batas: string | Date | null }[],
+                                angka = true): string {
+  return [`*Usulan KSO LEWAT BATAS putusan Direksi* (${baris.length})`,
+    ...baris.map((x, i) => `${i + 1}. ${x.nomor} · ${x.faskes_nama} · ${x.alat_nama}${capexTeks(x.capex, angka)} · batas ${x.batas ? `${tanggalManusia(tanggalWib(new Date(x.batas)))} 22.00` : "-"}`),
+    "", "Belum diputus. Buka tab Direksi → Setuju / Bersyarat / Tolak. Setuju/Bersyarat wajib menetapkan mandat negosiasi.",
+    ...(tautan() !== "/kso-komite" ? [tautan()] : [])].join("\n");
+}
+
+/**
+ * Pagi hari kerja — usulan yang SUDAH lewat batas 22.00 tetapi belum diputus Direksi. Daftar 17.30 & pengingat 21.30
+ * hanya jalan di hari forum; sesudah batas lewat tak ada yang mengingatkan lagi (keluhan Direktur 19 Des 2026:
+ * KSO-2026-0036 batas Kamis 18 Des 22.00, Jumat sore masih menunggu tanpa WA). Sekali per hari per penerima, sampai diputus.
+ */
+export async function runDireksiLewatBatas(sekarang = new Date()) {
+  const tgl = tanggalWib(sekarang);
+  const baris = lewatBatas(await sebagaiJob(async (tx) => ANTREAN_SQL(tx, "Direksi · Putusan")) as unknown as Parameters<typeof pesanLewatBatas>[0], sekarang);
+  if (baris.length === 0) return { tgl, jumlah: 0, kirim: [] };
+  return { tgl, jumlah: baris.length, kirim: await kirimKe(await penerimaFitur("kso-komite-direksi", true), `direksi-lewat:${tgl}`, "direksi", pesanLewatBatas(baris)) };
 }
 
 /** Tiap jam — jalur cepat yang lewat 1 hari kerja tanpa putusan HOD → dianggap setuju. */

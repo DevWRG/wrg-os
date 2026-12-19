@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { forumBerikutnya, grupKomite, hariForum, pesanAgenda, pesanDaftar, pesanHod, pesanPendapatForum, tanggalManusia, tanggalWib } from "./kso-jadwal.js";
+import { forumBerikutnya, grupKomite, hariForum, batasHariIni, lewatBatas, pesanLewatBatas, pesanAgenda, pesanDaftar, pesanHod, pesanPendapatForum, tanggalManusia, tanggalWib } from "./kso-jadwal.js";
 
 const wib = (s: string) => new Date(`${s}+07:00`);
 
@@ -94,4 +94,18 @@ test("15 Des: CAPEX 0 (alat baru / harga PO kosong) ditulis 'belum diketahui', b
   }
   // tanpa hak lihat angka: tetap tak menyebut CAPEX sama sekali
   assert.doesNotMatch(pesanDaftar("X", [r], "P", false), /CAPEX/);
+});
+
+test("19 Des: usulan lewat batas 22.00 tetap diingatkan ke Direksi esok paginya", () => {
+  const r = { nomor: "KSO-2026-0036", faskes_nama: "RS Y", alat_nama: "Z50", capex: 91_900_000 };
+  const baris = [{ ...r, batas: "2026-12-18T15:00:00Z" }, { ...r, nomor: "KSO-2026-0040", batas: "2026-12-22T15:00:00Z" }, { ...r, nomor: "X", batas: null }];
+  assert.deepEqual(lewatBatas(baris, wib("2026-12-18T21:30:00")).map((b) => b.nomor), []); // sebelum batas: urusan pengingat 21.30
+  // Jumat (bukan hari forum) tetap diingatkan 17.30/21.30 karena batasnya malam itu; esoknya bukan lagi "hari ini"
+  assert.deepEqual(batasHariIni(baris, wib("2026-12-18T17:30:00")).map((b) => b.nomor), ["KSO-2026-0036"]);
+  assert.deepEqual(batasHariIni(baris, wib("2026-12-19T17:30:00")).map((b) => b.nomor), []);
+  const lewat = lewatBatas(baris, wib("2026-12-19T08:00:00"));
+  assert.deepEqual(lewat.map((b) => b.nomor), ["KSO-2026-0036"]);
+  const t = pesanLewatBatas(lewat);
+  assert.match(t, /LEWAT BATAS putusan Direksi\* \(1\)/);
+  assert.match(t, /KSO-2026-0036 · RS Y · Z50 · Rp 91,9 jt · batas Jumat 18 Des 22\.00/);
 });
